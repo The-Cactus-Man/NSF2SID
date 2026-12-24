@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "nsf2sid", "runtimeExecutable": "node", "runtimeArgs": ["server.js"], "port": 6581 }
+  ]
+}

@@ -95,7 +95,7 @@ function show(s) {
   frames += 2; const t = Math.floor(frames / 60); $('time').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   s.p.forEach((p, i) => { CH[i].txt.textContent = p.vol ? note(NES_CLOCK / 16 / (p.t + 1)) : '---'; CH[i].bar.style.width = p.vol / 15 * 100 + '%'; });
   CH[2].txt.textContent = s.tri.on ? note(NES_CLOCK / 32 / (s.tri.t + 1)) : '---'; CH[2].bar.style.width = s.tri.on ? '100%' : 0;
-  CH[4].txt.textContent = s.kind || (s.dmc ? 'på' : '---'); CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
+  CH[4].txt.textContent = s.kind && s.kind !== 'sampling' ? s.kind : s.kind || s.dmc ? 'på' : '---'; CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
   CH[3].txt.textContent = s.noi.vol ? 'N' + s.noi.per : '---'; CH[3].bar.style.width = s.noi.vol / 15 * 100 + '%';
 }
 async function setPlay(p) { playing = p; $('play').textContent = p ? 'Paus' : 'Spela'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing } }); }

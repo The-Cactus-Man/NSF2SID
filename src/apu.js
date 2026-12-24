@@ -141,7 +141,7 @@ export class Apu {
       p: [a, b].map(q => ({ t: q.t, vol: q.level, duty: q.env.reg >> 6 })),
       tri: { t: t.t, on: !!(t.len && t.lin && t.t >= 2) },
       noi: { per: n.reg & 15, short: n.reg >> 7, vol: n.len ? n.env.vol : 0 },
-      dmc: { on: !!d.left, rate: d.reg & 15, hit, addr: d.addr, len: d.len },
+      dmc: { on: !!d.left, rate: d.reg & 15, loop: d.reg >> 6 & 1, hit, addr: d.addr, len: d.len },
     };
   }
 }

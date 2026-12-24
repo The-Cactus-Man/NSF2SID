@@ -8,14 +8,15 @@
 //   sist   nästa rad läses, reservröster parkeras och förbereds (klart långt före nästa SLOT)
 // Data: varje stämma är en ström av block. 1..63 = så många händelser följer,
 // $80+n + adress = spela n händelser från en tidigare plats, 0 = börja om från loopen.
-// Händelse: antal bildrutor, lvl | aux<<4 | on<<7, frekvens lo, hi (aux 4: adress till sampling).
-// Samplingar: CIA 2 timer A ger ett NMI var DIGI_T:e cykel som skriver nästa volymvärde till chip 2 (39 cykler).
+// Händelse: antal bildrutor, lvl | aux<<4 | on<<7, frekvens lo, hi. Stämma 5 är samplingar: aux 1, lvl = takt, adress lo, hi.
+// Samplingar: CIA 2 timer A ger ett NMI per punkt (minst 178 cykler) som skriver nästa volymvärde till chip 2 (39 cykler).
 // Runt exakta skrivningar spärras NMI:t. Det väntar då och kommer direkt efteråt, så inget tappas.
 import { assemble } from './asm6502.js';
-import { DIGI_T } from './dpcm.js';
+import { digiPeriod } from './dpcm.js';
 import { PW, NOISE_PW, NOISE_WAVE, BASS_PW, LFO_STEP, MAX_WAIT, MID, PARK, PARK_F } from './translator.js';
 
-export const ORG = 0x0801, SLOT = 7200, GAP = 400, SINGLES = 6400;
+export const ORG = 0x0801, SLOT = 7300, GAP = 400, SINGLES = 6200;
+const PERIODS = Array.from({ length: 16 }, (_, i) => digiPeriod(i) - 1);
 const lo = a => a.map(x => x & 255).join(','), hi = a => a.map(x => x >> 8).join(',');
 
 function mulAdd(N) { // acc += f * N (24 bitar), utrullat för konstanten N
@@ -137,6 +138,8 @@ init: ldy #0
  rol p+1
  asl
  rol p+1
+ asl
+ rol p+1
  clc
  adc #<songtab
  sta p
@@ -158,12 +161,6 @@ init: ldy #0
  lda #>nmi
  sta $0319
  sta $fffb
- lda #<${DIGI_T - 1}
- sta $dd04
- lda #>${DIGI_T - 1}
- sta $dd05
- lda #$11
- sta $dd0e
  lda #$0b        ; släck skärmen: inga badlines som stör tidtagningen
  sta $d011
  lda #0
@@ -172,10 +169,10 @@ clrsid: sta SID1,x
  sta SID2,x
  dex
  bpl clrsid
- ldx #varend-vars-1
-clrvar: sta vars,x
+ ldx #varend-vars
+clrvar: sta vars-1,x
  dex
- bpl clrvar
+ bne clrvar
  ldx #0
  ldy #0
 cpsong: lda (p),y
@@ -191,10 +188,8 @@ cpsong: lda (p),y
  sta looph,x
  iny
  inx
- cpx #4
+ cpx #5
  bne cpsong
- lda #15
- sta digvol
  lda #63
  sta env
  sta env+1
@@ -205,9 +200,11 @@ cpsong: lda (p),y
  sta SID1+$17
  lda #${fx.modeVol[0]}
  sta SID1+$18
- lda #${fx.route[1]}
+ ldy #20         ; puls 2 går inte genom filtret i låtar med samplingar
+ lda (p),y
  sta SID2+$17
- lda #${fx.modeVol[1]}
+ iny
+ lda (p),y
  sta SID2+$18
  ldy #3
 parkall: sty tmp
@@ -231,7 +228,7 @@ parkall: sty tmp
  rts
 
 ; ---- läs nästa rad till next*
-readrow: ldx #3
+readrow: ldx #4
 rr: lda dur,x
  beq rrneed
  dec dur,x
@@ -333,7 +330,7 @@ play: lda $01
  pha
  lda #$35
  sta $01
- ldx #19
+ ldx #24
 cpnext: lda next,x
  sta cur,x
  dex
@@ -427,27 +424,6 @@ fltok: sta cut,x
  lda #>SID2+14
  sta pa+1
  ldy cau+3
- cpy #4
- bne nodigi
- jsr digi
- jmp digiok
-nodigi: lda digvol   ; volymen glider upp efter en sampling
- cmp #15
- bcs volok
- lda #0
- sta digion
- lda #$7f
- sta $dd0d
- inc digvol
- lda digvol
- ora #${fx.modeVol[1] & 0xf0}
- sta SID2+$18
-volok: lda clv+3
- bne nohold
- lda held
- bne digiok
-nohold: lda #0
- sta held
  lda nwave,y
  sta wave
  lda npwl,y
@@ -456,7 +432,8 @@ nohold: lda #0
  sta sph
  ldx #3
  jsr single
-digiok: ldx #0
+ jsr digi
+ ldx #0
  jsr now
  ldx #1
  jsr now
@@ -500,38 +477,39 @@ done: jsr readrow  ; först nu: beräkningen före SLOT är den trånga delen
  sta $01
  rts
 
-; ---- sampling: starta om on är satt. Rösten står still på vågens lägsta punkt.
-digi: lda con+3
+; ---- sampling: starta om, byt takt eller sluta
+digi: lda cau+4
+ bne digi1
+ lda digion
+ beq digirts
+ lda #0
+ sta digion
+ lda #$7f
+ sta $dd0d
+ lda #15
+ sta SID2+$18
+digirts: rts
+digi1: ldy clv+4
+ lda dperl,y     ; ny takt gäller från nästa punkt
+ sta $dd04
+ lda dperh,y
+ sta $dd05
+ lda con+4
  beq digirts
  lda #$7f
  sta $dd0d
- lda cfl+3
+ lda cfl+4
  sta nmip+1
- lda cfh+3
+ lda cfh+4
  sta nmip+2
- lda held
- bne digigo
- sta SID2+14
- sta SID2+15
- lda #$28
- sta SID2+18
- lda #$f0
- sta SID2+20
- lda #$21
- sta SID2+18
- sta held
-digigo: lda #12
- sta digvol
- lda #15
- sta level+3
- lda #$20
- sta swave+3
  lda #1
  sta digion
+ lda #$11
+ sta $dd0e
  lda $dd0d
  lda #$81
  sta $dd0d
-digirts: rts
+ rts
 
 ; ---- bestäm vad pulspar X ska göra
 calc: lda #0
@@ -866,7 +844,10 @@ prepare: lda nlv,x
  beq prepno
  bcc prepno
  sta prep,x
- ldy #4
+ lda mode,x
+ bne prepgo
+ jsr park        ; tyst sedan förra bildrutan: ställ om den exakt, så att små fel inte ärvs från ton till ton
+prepgo: ldy #4
  lda #$20
  sta (pb),y
  lda nlv,x
@@ -1026,18 +1007,20 @@ ssth: .byte >SW0+8,>SW1+8
 SW2 = ${N - 1 - SINGLES}
 SW0 = ${N - 1 - SLOT}
 SW1 = ${N - 1 - SLOT - GAP}
+dperl: .byte ${lo(PERIODS)}
+dperh: .byte ${hi(PERIODS)}
 nl: .byte 0
 nh: .byte 0
 pwtl: .byte ${lo(fx.pw)}
 pwth: .byte ${hi(fx.pw)}
 swp1: .byte ${(fx.sweep[0] || new Array(64).fill(0)).join(',')}
 swp2: .byte ${(fx.sweep[1] || new Array(64).fill(0)).join(',')}
-; ---- variabler (nollställs av init, högst 128 byte)
+; ---- variabler (nollställs av init, högst 255 byte)
 vars:
-${[['nlv', 4], ['nau', 4], ['non', 4], ['nfl', 4], ['nfh', 4], ['clv', 4], ['cau', 4], ['con', 4], ['cfl', 4], ['cfh', 4],
-   ['dur', 4], ['left', 4], ['tokl', 4], ['tokh', 4], ['loopl', 4], ['looph', 4], ['evl', 4], ['evh', 4], ['level', 4], ['swave', 4],
+${[['nlv', 5], ['nau', 5], ['non', 5], ['nfl', 5], ['nfh', 5], ['clv', 5], ['cau', 5], ['con', 5], ['cfl', 5], ['cfh', 5],
+   ['dur', 5], ['left', 5], ['tokl', 5], ['tokh', 5], ['loopl', 5], ['looph', 5], ['evl', 5], ['evh', 5], ['level', 5], ['swave', 5],
    ['mode', 2], ['vn', 2], ['prep', 2], ['act', 2], ['fl', 2], ['fh', 2], ['acc0', 2], ['acc1', 2], ['acc2', 2], ['dtl', 2], ['dth', 2],
-   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2], ['digion', 1], ['held', 1], ['digvol', 1]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
+   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2], ['digion', 1]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
 varend:
 next = nlv
 cur = clv
@@ -1045,6 +1028,6 @@ ${['d0', 'd1', 'r0', 'r1', 'm0', 'm1', 'm2', 'wl', 'wh', 'wave', 'spl', 'sph', '
 songtab:
 `;
   const r = assemble(src, ORG);
-  if (r.sym.varend - r.sym.vars > 128) throw new Error('För många variabler');
+  if (r.sym.varend - r.sym.vars > 255) throw new Error('För många variabler');
   return r;
 }

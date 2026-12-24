@@ -2,15 +2,15 @@
 // Här ligger allt musikaliskt (balans, trummor, anslag) plus effekttabellerna.
 // Spelas av translator.js i webbläsaren och av player6502.js på C64.
 //
-// Rad = 4 stämmor (puls 1, puls 2, bas, brus) om { f, lvl, aux, on }
+// Rad = 5 stämmor (puls 1, puls 2, bas, brus, sampling) om { f, lvl, aux, on }
 //   f   SID-frekvens (0 när lvl = 0),  lvl 0..15
 //   aux puls: NES pulsbredd 0..3. Bas: 0 triangel (eller fx-bas), 1 sampelbas (puls).
-//       Slagverk: 0 brus, 1 fyrkant, 2 smal puls, 3 triangel,
-//       4 äkta sampling: f är då numret i Arranger.digis
+//       Slagverk: 0 brus, 1 fyrkant, 2 smal puls, 3 triangel
+//       Sampling: aux 1 = spelar, f = numret i Arranger.digis, lvl = NES-takten 0..15, on = börja om
 //   on  1 = nytt anslag (startar om filtersvepet, och på bas/slagverk även envelopen)
 import { NES_CLOCK, NOISE_PERIOD } from './apu.js';
-import { SID_CLOCK } from './sid.js';
-import { classify, bitRate, toDigi } from './dpcm.js';
+import { SID_CLOCK, cutoffReg } from './sid.js';
+import { classify, bitRate, toDigi, tier, digiPeriod } from './dpcm.js';
 
 export function sidFreq(hz) {
   if (!(hz > 0)) return 0;
@@ -31,12 +31,14 @@ export const pulseLevel = v => v ? Math.max(1, Math.round(v * PULSE_G)) : 0;
 export const noiseLevel = n => n.vol ? Math.max(1, Math.min(15, Math.round(n.vol * NOISE_G[n.per] * NOISE_MIX))) : 0;
 
 export const FX_OFF = { amount: 0, bass: true, lead: true, pwm: true, drums: true };
-const HZ = hz => Math.max(0, Math.min(255, Math.round((hz - 30) / 48.8)));
+const HZ = cutoffReg;
 const sweep = (hi, lo, tau) => Array.from({ length: 64 }, (_, i) => HZ(lo + (hi - lo) * Math.exp(-i / tau)));
 
 // Översätter "SID-känsla" 0..1 + av/på per effekt till tabeller som även C64-spelaren använder.
-export function buildFx(o = FX_OFF) {
-  const s = Math.max(0, Math.min(1, o.amount || 0)), bass = o.bass && s > 0, lead = o.lead && s > 0;
+// samples: låten har samplingar. Då måste filtret på chip 2 vara urkopplat, för 6581 vänder den
+// filtrerade signalen, och rösternas grundnivåer (som samplingarna ritas med) skulle ta ut varandra.
+export function buildFx(o = FX_OFF, samples = false) {
+  const s = Math.max(0, Math.min(1, o.amount || 0)), bass = o.bass && s > 0, lead = o.lead && s > 0 && !(samples && o.digi !== false);
   return {
     digi: o.digi !== false, drums: o.drums && s > 0, bass, lead,
     pw: Array.from({ length: 128 }, (_, i) => o.pwm ? Math.round((1 - Math.cos(i * Math.PI / 64)) / 2 * 0x580 * s) : 0),
@@ -52,7 +54,7 @@ const SMP_G = 0.7; // samplingens styrka (DAC-steg, effektivvärde) -> SID-nivå
 const SNARE = [0, 190, 130]; // Hz i bildruta 1 och 2 av ett hårt slag, sedan brus igen
 export class Arranger {
   constructor(fx, frameSecs = 1 / 60) {
-    this.kinds = new Map(); this.digis = []; this.digiAt = new Map(); this.smp = null; this.pos = 0; this.age = 0; this.kind = ''; this.triAge = 99; this.triWas = false; this.frameSecs = frameSecs;
+    this.kinds = new Map(); this.digi = -1; this.digis = []; this.digiAt = new Map(); this.smp = null; this.pos = 0; this.age = 0; this.kind = ''; this.triAge = 99; this.triWas = false; this.frameSecs = frameSecs;
     this.fx = fx; this.last = [0, 1, 2].map(() => ({ f: 0, lvl: 0, held: 0 })); this.hit = 9; this.nv = 0; }
   onset(i, f, lvl) { // nytt anslag: från tystnad, tydlig höjning eller tonbyte efter en hållen ton (inte arpeggio)
     const l = this.last[i], jump = l.f && f && Math.abs(Math.log2(f / l.f)) > 0.065;
@@ -66,7 +68,7 @@ export class Arranger {
       r.push(lvl ? { f, lvl, aux: p.duty, on } : rest);
     });
     // Två röster ska räcka till fyra källor: triangel, brus, sampelbas och sampeltrumma.
-    const smp = this.sampler(s.dmc);
+    const digi = this.fx.digi ? this.digital(s.dmc) : rest, smp = this.fx.digi ? null : this.sampler(s.dmc);
     // Basrösten: sampelbas går före triangeln.
     let tf = s.tri.on ? triFreq(s.tri.t) : 0;
     if (this.fx.bass) tf = Math.min(0xffff, tf + (tf >> 8)); // 7 cent isär: unisont med en puls släcker de annars ut varandra
@@ -83,19 +85,31 @@ export class Arranger {
     else if (metal >= 30) r.push({ f: sidFreq(metal), lvl, aux: 2, on: 0 }); // 93-stegsbruset är egentligen en ton
     else if (this.fx.drums && !n.short && SNARE[this.hit]) r.push({ f: sidFreq(SNARE[this.hit]), lvl, aux: 1, on: 0 });
     else r.push({ f: NOISE_F[n.per], lvl, aux: 0, on: 0 });
-    return r;
+    r.push(digi); return r;
   }
-  // Samplingar (DPCM) ersätts med SID-ljud. Ger { bass, row } eller null när inget sampel hörs.
+  // Äkta sampling: volymregistret på chip 2 ritar vågformen, se toDigi.
+  digital(d) {
+    const rest = { f: 0, lvl: 0, aux: 0, on: 0 }; this.kind = '';
+    let on = 0;
+    if (d.hit) {
+      const b = d.hit.bytes; let sum = d.hit.addr * 31 + b.length; for (let i = 0; i < b.length; i += 7) sum = (sum * 33 + b[i]) >>> 0;
+      const key = sum + ':' + tier(d.rate);
+      if (!this.digiAt.has(key)) { const g = toDigi(b, d.rate); this.digiAt.set(key, g ? this.digis.push(g) - 1 : -1); }
+      this.digi = this.digiAt.get(key); this.pos = 0; on = 1;
+    }
+    if (this.digi < 0) return rest;
+    const g = this.digis[this.digi]; this.kind = 'sampling';
+    if (this.pos >= g.n) { if (d.on && d.loop) { this.pos = 0; on = 1; } else { this.digi = -1; this.kind = ''; return rest; } }
+    else if (!on && !d.on && g.n - this.pos > 2 * this.frameSecs * SID_CLOCK / digiPeriod(d.rate)) { this.digi = -1; this.kind = ''; return rest; } // avbruten av spelet
+    this.pos += this.frameSecs * SID_CLOCK / digiPeriod(d.rate);
+    return { f: this.digi, lvl: d.rate, aux: 1, on, data: g.data };
+  }
+  // Knappen Samplingar av: samplingar (DPCM) ersätts med SID-ljud. Ger { bass, row } eller null när inget sampel hörs.
   sampler(d) {
     if (d.hit) {
       const b = d.hit.bytes; let sum = d.hit.addr * 31 + b.length; for (let i = 0; i < b.length; i += 7) sum = (sum * 33 + b[i]) >>> 0;
       if (!this.kinds.has(sum)) this.kinds.set(sum, classify(b, d.rate));
-      this.smp = this.kinds.get(sum); this.pos = 0; this.age = 0; this.digi = -1;
-      if (this.fx.digi && this.smp && this.smp.kind !== 'bas') { // bas spelas som ton: annars skulle bruset tystna låten igenom
-        const key = sum + ':' + d.rate;
-        if (!this.digiAt.has(key)) { const g = toDigi(b, d.rate, this.frameSecs * SID_CLOCK, SID_CLOCK); this.digiAt.set(key, g ? this.digis.push(g) - 1 : -1); }
-        this.digi = this.digiAt.get(key);
-      }
+      this.smp = this.kinds.get(sum); this.pos = 0; this.age = 0;
     } else this.age++;
     const k = this.smp; this.kind = ''; if (!k) return null;
     const q = this.pos / k.n * 4; this.pos += bitRate(d.rate) * this.frameSecs; // var i ljudet är vi? (fjärdedelar)
@@ -103,10 +117,6 @@ export class Arranger {
       if (!d.on) { this.smp = null; return null; }
       const x = Math.min(3, Math.max(0, q % 4 - 0.5)), i = Math.floor(x), e = k.e[i] + (k.e[Math.min(3, i + 1)] - k.e[i]) * (x - i);
       this.kind = 'bas'; return { bass: true, row: { f: sidFreq(bitRate(d.rate) / k.lag), lvl: Math.max(1, Math.min(15, Math.round(e * SMP_G))), aux: 1, on: d.hit ? 1 : 0 } };
-    }
-    if (this.digi >= 0 && this.fx.digi) {
-      const g = this.digis[this.digi]; if (this.age >= g.frames || !d.on && this.age && this.age < g.frames - 2) { this.smp = null; return null; }
-      this.kind = 'sampling'; return { bass: false, row: { f: this.digi, lvl: 15, aux: 4, on: this.age ? 0 : 1, data: g.data } };
     }
     const a = this.age, len = Math.max(k.kind === 'kagge' ? 4 : k.kind === 'hög' ? 3 : 6, Math.min(20, Math.round(k.secs / this.frameSecs)));
     if (a >= len) { this.smp = null; return null; }

@@ -1,5 +1,5 @@
 // NSF -> .sid (PSID v3, två SID) och fristående .prg.
-import { NsfMachine } from './nsf.js';
+import { NsfMachine, usesSamples } from './nsf.js';
 import { SID_CLOCK } from './sid.js';
 import { Arranger, buildFx } from './arranger.js';
 import { buildPlayer, ORG } from './player6502.js';
@@ -19,7 +19,7 @@ function findLoop(keys) {
 // Envelopes och längdräknare i NES går inte exakt i takt med PLAY, så notlängder kan
 // skilja en bildruta mellan varven. Här räknas därför bara tonhöjder, med +-1 bildruta.
 function findLooseLoop(rows) {
-  const n = rows.length, F = [0, 1, 2, 3].map(c => Int32Array.from(rows, r => r[c].f));
+  const n = rows.length, F = [0, 1, 2, 3, 4].map(c => Int32Array.from(rows, r => r[c].f));
   const miss = (k, P) => {
     for (const f of F) { const x = f[k], j = k + P; if (x !== f[j] && x !== f[j - 1] && x !== f[Math.min(n - 1, j + 1)]) return 1; }
     return 0;
@@ -35,18 +35,18 @@ function findLooseLoop(rows) {
 }
 
 export function capture(nsf, song, fxOpt, maxSecs = 300) {
-  const m = new NsfMachine(nsf, song, 48000, true), arr = new Arranger(buildFx(fxOpt), nsf.speed / 1e6), rows = [], keys = [], ids = new Map(), hz = 1e6 / nsf.speed;
-  const silent = r => !r.some(v => v.lvl); let loop = null, quiet = 0;
+  const samples = usesSamples(nsf, song), m = new NsfMachine(nsf, song, 48000, true), arr = new Arranger(buildFx(fxOpt, samples), nsf.speed / 1e6), rows = [], keys = [], ids = new Map(), hz = 1e6 / nsf.speed;
+  const silent = r => !r.some((v, i) => i < 4 ? v.lvl : v.aux); let loop = null, quiet = 0;
   for (const secs of [60, 120, 200, maxSecs]) {
     while (rows.length < secs * hz) {
       const r = arr.row(m.frame()), s = r.map(v => [v.f, v.lvl, v.aux, v.on]).join(); if (!ids.has(s)) ids.set(s, ids.size);
       rows.push(r); keys.push(ids.get(s)); quiet = silent(r) ? quiet + 1 : 0;
     }
-    if (quiet > 5 * hz) { const end = rows.length - quiet; return { digis: arr.digis, rows: rows.slice(0, end + 2), loop: end + 1, kind: 'slutar' }; }
-    if ((loop = findLoop(keys))) return { digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop' };
-    if ((loop = findLooseLoop(rows))) return { digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop (+-1 bildruta)' };
+    if (quiet > 5 * hz) { const end = rows.length - quiet; return { samples, digis: arr.digis, rows: rows.slice(0, end + 2), loop: end + 1, kind: 'slutar' }; }
+    if ((loop = findLoop(keys))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop' };
+    if ((loop = findLooseLoop(rows))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop (+-1 bildruta)' };
   }
-  return { digis: arr.digis, rows: rows.slice(0, Math.round(180 * hz)), loop: 0, kind: 'ingen loop hittad, klipps vid 3 min' };
+  return { samples, digis: arr.digis, rows: rows.slice(0, Math.round(180 * hz)), loop: 0, kind: 'ingen loop hittad, klipps vid 3 min' };
 }
 
 class Pool { // packar händelser; upprepningar blir hänvisningar till tidigare råa händelser
@@ -77,7 +77,7 @@ class Pool { // packar händelser; upprepningar blir hänvisningar till tidigare
 function toEvents(rows, ch, addr) {
   const out = []; let last = null;
   for (const r of rows) {
-    let v = r[ch]; if (v.aux === 4) v = { ...v, f: addr(v.f) }; const st = v.lvl | v.aux << 4;
+    let v = r[ch]; if (ch === 4 && v.aux) v = { ...v, f: addr(v.f) }; const st = v.lvl | v.aux << 4;
     if (last && !v.on && last.n < 255 && last.st === st && last.f === v.f) { last.n++; continue; }
     last = { n: 1, st, f: v.f, on: v.on }; out.push(last);
   }
@@ -89,20 +89,20 @@ export function buildImage(nsf, songs, { fx: fxOpt, sid2 = 0xd420, captures } = 
   const N = Math.round(SID_CLOCK * nsf.speed / 1e6), fx = buildFx(fxOpt);
   if (N < 16000 || N > 20500) throw new Error('Spelhastigheten stöds inte vid export (' + nsf.speed + ' µs)');
   const { code, sym } = buildPlayer({ N, sid2, fx, songs: songs.length });
-  const tab = [], pool = new Pool(ORG + code.length + songs.length * 16), info = [];
+  const tab = [], pool = new Pool(ORG + code.length + songs.length * 32), info = [];
   // Samplingar: ett volymvärde per byte, med filterläget i övre halvan. Bara de som används, lika delas mellan låtar.
-  const digi = [], digiAt = new Map(), mode = fx.modeVol[1] & 0xf0, caps = songs.map((s, i) => captures?.[i] || capture(nsf, s, fxOpt));
-  const addrs = caps.map(c => { const m = new Map(); for (const n of new Set(c.rows.filter(r => r[3].aux === 4).map(r => r[3].f))) {
-    const d = c.digis[n].data, k = d.join(); if (!digiAt.has(k)) { digiAt.set(k, pool.base + digi.length); for (const v of d) digi.push(mode | v); } m.set(n, digiAt.get(k)); } return n => m.get(n); });
+  const digi = [], digiAt = new Map(), caps = songs.map((s, i) => captures?.[i] || capture(nsf, s, fxOpt));
+  const addrs = caps.map(c => { const m = new Map(); for (const n of new Set(c.rows.filter(r => r[4].aux).map(r => r[4].f))) {
+    const d = c.digis[n].data, k = d.join(); if (!digiAt.has(k)) { digiAt.set(k, pool.base + digi.length); for (const v of d) digi.push(v); } m.set(n, digiAt.get(k)); } return n => m.get(n); });
   pool.base += digi.length;
   songs.forEach((s, i) => {
     const c = caps[i], before = pool.b.length;
-    for (let ch = 0; ch < 4; ch++) {
+    for (let ch = 0; ch < 5; ch++) {
       const start = pool.base + pool.b.length; pool.events(toEvents(c.rows.slice(0, c.loop), ch, addrs[i]));
       const loop = pool.base + pool.b.length; pool.events(toEvents(c.rows.slice(c.loop), ch, addrs[i])); pool.b.push(0);
       tab.push(start & 255, start >> 8, loop & 255, loop >> 8);
     }
-    info.push({ song: s, frames: c.rows.length, loop: c.loop, kind: c.kind, bytes: pool.b.length - before });
+    const own = buildFx(fxOpt, c.samples); tab.push(own.route[1], own.modeVol[1], ...new Array(10).fill(0)); info.push({ song: s, frames: c.rows.length, loop: c.loop, kind: c.kind, bytes: pool.b.length - before });
   });
   const image = Uint8Array.from([...code, ...tab, ...digi, ...pool.b]), end = ORG + image.length;
   if (end > TOP) { const e = new Error(`Får inte plats: ${end - TOP} byte för mycket`); e.tooBig = true; e.info = info; throw e; }
@@ -115,7 +115,7 @@ export function toSid(nsf, img, start = 0) {
   str(0, 'PSID'); w(4, 3); w(6, 0x7c); w(8, 0); w(10, img.init); w(12, img.play); w(14, img.songs); w(16, start + 1);
   h.fill(255, 0x12, 0x16); // CIA-timer för alla låtar
   str(0x16, nsf.title); str(0x36, nsf.artist); str(0x56, nsf.copyright);
-  w(0x76, 1 << 2 | 2 << 4 | 2 << 6); // PAL, 8580 för båda chippen
+  w(0x76, 1 << 2 | 1 << 4 | 1 << 6); // PAL, 6581 för båda chippen
   h[0x78] = 4; h[0x79] = 4; // $0400-$07ff är ledigt för spelarens drivrutin
   h[0x7a] = img.sid2 >> 4 & 255;
   return Uint8Array.from([...h, ...toPrg(img)]);

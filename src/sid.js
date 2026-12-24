@@ -1,13 +1,18 @@
-// SID 8580, egen implementation: oscillatorer, brus-LFSR och envelope-generator
+// SID 6581, egen implementation: oscillatorer, brus-LFSR och envelope-generator
 // räknas cykel för cykel (inklusive ADSR-buggen). Filtret är en linjär modell av
-// 8580 (brytfrekvens ca 30 Hz - 12,5 kHz) som räknas var femte cykel. Kombinerade
+// 6581 (brytfrekvensens krokiga kurva, men inte distorsionen) som räknas var femte cykel. Kombinerade
 // vågformer, synk och ringmodulering saknas.
 import { Resampler, HighPass } from './resampler.js';
 
 export const SID_CLOCK = 985248; // PAL
-// 8580: den punkt i vågen där en röst inte ger någon utsignal ligger inte i mitten (0x800).
-// Värdet är reSID:s och kontrollerat mot inspelningar i VICE.
-export const ZERO = 0x9e0;
+// 6581: den punkt i vågen där en röst inte ger någon utsignal ligger långt under mitten (0x800),
+// och varje röst har dessutom en konstant grundnivå, även när den är tyst. Den gör att
+// volymregistret kan spela samplingar utan att någon röst används. Värdena är reSID:s.
+export const ZERO = 0x380, VOICE_DC = 0x800 * 0xff;
+// Filtrets brytfrekvens: registervärde (11 bitar) -> Hz
+const CURVE = [[0, 220], [128, 230], [256, 250], [384, 300], [512, 420], [640, 780], [768, 1600], [832, 2300], [896, 3200], [960, 4300], [992, 5000], [1023, 6000], [1024, 4600], [1056, 5300], [1088, 6000], [1120, 6600], [1152, 7200], [1280, 9500], [1408, 12000], [1536, 14500], [1664, 16000], [1792, 17100], [1920, 17700], [2047, 18000]];
+export function cutoffHz(fc) { let i = 1; while (i < CURVE.length - 1 && CURVE[i][0] < fc) i++; const [a, x] = CURVE[i - 1], [b, y] = CURVE[i]; return x + (y - x) * (fc - a) / (b - a); }
+export function cutoffReg(hz) { let best = 0, d = 1e9; for (let r = 0; r < 256; r++) { const e = Math.abs(Math.log(cutoffHz(r << 3) / hz)); if (e < d) { d = e; best = r; } } return best; } // övre 8 bitarna
 const RATE = [9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251];
 const DECIM = 5;
 const ATT = 0, DEC = 1, REL = 2;
@@ -70,9 +75,10 @@ class Voice {
 
 export class SidChip {
   constructor(outRate) {
-    this.v = [new Voice(), new Voice(), new Voice()]; this.vol = 0;
+    this.v = [new Voice(), new Voice(), new Voice()]; this.vol = 15;
     this.fc = 0; this.route = 0; this.res = 0; this.mode = 0; this.lp = 0; this.bp = 0; this.dry = 0; this.coef();
     this.rs = new Resampler(SID_CLOCK / DECIM, outRate); this.hp = new HighPass(16, SID_CLOCK / DECIM); this.top = new HighPass(16000, SID_CLOCK / DECIM); // C64:ans utgångssteg
+    this.hp.lp = 3 * VOICE_DC * DECIM * 15 * SCALE; // som om chippet redan varit på en stund, annars börjar varje låt med en smäll
     this.sum = 0; this.n = 0;
   }
   write(r, v) { if (r < 21) this.v[Math.floor(r / 7)].write(r % 7, v); else if (r === 0x18) { this.vol = v & 15; this.mode = v >> 4; }
@@ -81,7 +87,7 @@ export class SidChip {
     else if (r === 0x17) { this.route = v & 7; this.res = v >> 4; this.coef(); }
   }
   coef() {
-    const g = this.g = Math.tan(Math.PI * (30 + this.fc * 6.1) * DECIM / SID_CLOCK), k = this.kq = 2 ** ((4 - this.res) / 8);
+    const g = this.g = Math.tan(Math.PI * cutoffHz(this.fc) * DECIM / SID_CLOCK), k = this.kq = 1 / (0.707 + this.res / 15);
     this.h = 1 / (1 + g * (g + k));
   }
   filter(x) { // trapetsintegrerat tillståndsfilter
@@ -93,7 +99,7 @@ export class SidChip {
     const [a, b, c] = this.v, r = this.route, off3 = this.mode & 8;
     for (let i = 0; i < cycles; i++) {
       a.clock(); b.clock(); c.clock();
-      const x = a.env ? a.wave() * a.env : 0, y = b.env ? b.wave() * b.env : 0, z = c.env ? c.wave() * c.env : 0;
+      const x = VOICE_DC + (a.env ? a.wave() * a.env : 0), y = VOICE_DC + (b.env ? b.wave() * b.env : 0), z = VOICE_DC + (c.env ? c.wave() * c.env : 0);
       if (r & 1) this.sum += x; else this.dry += x;
       if (r & 2) this.sum += y; else this.dry += y;
       if (r & 4) this.sum += z; else if (!off3) this.dry += z;

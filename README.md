@@ -14,7 +14,7 @@ Starta: dubbelklicka på `start.bat`. Spelaren öppnas på http://localhost:6581
 | `src/translator.js` | Gör tidsatta SID-skrivningar (JavaScript) |
 | `src/player6502.js`, `src/asm6502.js` | Samma sak som C64-rutin, och assemblern som bygger den |
 | `src/export.js` | Hittar loopen, packar och skriver .sid/.prg |
-| `src/sid.js` | SID-emulator (8580) |
+| `src/sid.js` | SID-emulator (6581) |
 | `src/engine.js` | Binder ihop delarna |
 | `web/`, `server.js` | Spelaren |
 
@@ -33,7 +33,7 @@ Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var
 
 `node tools/export.js "NSF/fil.nsf" [låtar] [--sid 60] [--utan bas,trummor] [--sid2 d420]`
 
-- PSID v3, PAL, två 8580 på `$D400` och `$D420`. `--sid2` ändrar adressen på det andra chippet.
+- PSID v3, PAL, två 6581 på `$D400` och `$D420`. `--sid2` ändrar adressen på det andra chippet.
 - Ryms inte alla låtar i minnet delas de på flera filer.
 - Formatet säger inget om stereo; det avgör spelaren. För mono i VICE: `vsid -soundoutput 1 fil.sid`
 - `.prg` startas med RUN. Skärmen släcks (för tidtagningens skull), mellanslag byter låt.
@@ -51,10 +51,11 @@ Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var
 
 ## Saknas
 
-- Samplingar (DPCM) spelas upp på riktigt: slagverksrösten på chip 2 håller en konstant nivå och `$D418` ritar vågformen med 4 bitar i 5,4 kHz (`toDigi` i `src/dpcm.js`, NMI från CIA 2 på C64). Bruset tystnar så länge, och puls 2 påverkas lite av volymen. Knappen Samplingar i spelaren eller `--utan samplingar` byter till SID-trummor.
-- Bassamplingar (t.ex. Sunsoft) spelas alltid som ton på basrösten, annars skulle bruset vara tyst låten igenom.
+- Samplingar (DPCM), även bas, spelas upp på riktigt: `$D418` på chip 2 ritar vågformen med 4 bitar (`toDigi` i `src/dpcm.js`, NMI från CIA 2 på C64). Det bygger på 6581:ans inbyggda grundnivå. På 8580 blir samplingarna nästan ohörbara. Puls 2 och bruset sjunker lite medan en sampling spelar.
+- I låtar med samplingar går puls 2 inte genom filtret: filtret på 6581 vänder signalen, och samplingarna skulle ta ut sig själva.
+- Ljud som spelet skriver direkt till `$4011` (delar av Skate or Die 2) hörs bara i NES-läget.
 - Extraljudchip (VRC6 m.fl.) hörs inte alls
 - NSF som laddas under $8000 stöds inte
 - NES "metalliska" brus efterliknas med en smal pulsvåg
 - Synk och ringmodulering: alla sex rösterna är upptagna
-- SID-emulatorn är egen, med ett förenklat 8580-filter. Jämförd med VICE 3.10 (reSID) 2026-12-24: klangkorrelation 0,96-0,997
+- SID-emulatorn är egen, med ett förenklat 6581-filter. Jämförd med VICE 3.10 (reSID 6581) 2026-12-24: klangkorrelation 0,90-0,98. Största skillnaden är att den filtrerade basen är ljusare i VICE.

@@ -5,7 +5,7 @@
 // till 255 först. Det hörs som ett knäpp. Med två röster per pulskanal löses det
 // så här ("tyst förberedelse"):
 //   * Den lediga rösten står parkerad: sågtand med frekvens 0 och ackumulatorn
-//     exakt i vågens tysta punkt ($9E0 på 8580), dvs. utsignal 0 oavsett envelope.
+//     exakt i vågens tysta punkt ($380 på 6581), dvs. utsignal 0 oavsett envelope.
 //   * En bildruta före en höjning gatas den om till den nya nivån. Toppen till
 //     255 blir ohörbar.
 //   * Vid höjningen byter rösterna plats i det ögonblick den gamla röstens
@@ -14,7 +14,7 @@
 //
 // player6502.js gör samma sak på C64. Ändras logiken här måste den ändras där.
 import { ZERO } from './sid.js';
-import { DIGI_T } from './dpcm.js';
+import { digiPeriod } from './dpcm.js';
 import { NOISE_F, noiseLevel, pulseFreq, triFreq, pulseLevel, buildFx } from './arranger.js';
 
 export const MID = ZERO << 12, PARK = 161, PARK_F = Math.ceil(MID / PARK); // tysta punkten, och cykler dit från noll med frekvens PARK_F (hamnar högst 1/4096 fel)
@@ -85,7 +85,7 @@ class SingleVoice { // en röst: höjning = ny attack, med kort topp
 export class Translator {
   constructor(chips = 2, fx = buildFx()) {
     this.chips = chips; this.fx = fx; this.out = []; this.regs = []; this.bassHeld = 0; this.lastNoise = 0;
-    this.digi = null; this.held = false; this.vol = 15; this.lfo = [0, 0]; this.env = [63, 63]; this.fhi = [0, 0];
+    this.digi = null; this.lfo = [0, 0]; this.env = [63, 63]; this.fhi = [0, 0];
     const v = (c, n) => new SidVoice(this.out, c, n);
     if (chips === 2) {
       // Chip 1: puls 1 (två röster) + bas. Chip 2: puls 2 (två röster) + brus.
@@ -106,7 +106,7 @@ export class Translator {
   dual(T, cur, next, end) {
     const fx = this.fx, off = [0, 1].map(i => fx.pw[(this.lfo[i] = this.lfo[i] + LFO_STEP[i] & 0xffff) >> 9]);
     for (let c = 0; c < 2; c++) {
-      if (!c || !this.digi && cur[3].aux !== 4) this.global(T, c, 0x18, fx.modeVol[c]); this.global(T, c, 0x17, fx.route[c]);
+      if (!c || !cur[4].aux || !this.digi && !cur[4].on) this.global(T, c, 0x18, fx.modeVol[c]); this.global(T, c, 0x17, fx.route[c]);
       const x = cur[c ? 1 : 2]; // bas på chip 1, puls 2 på chip 2
       if (x.on) this.env[c] = 0; else if (this.env[c] < 63) this.env[c]++;
       if (x.lvl) this.fhi[c] = x.f >> 8;
@@ -115,21 +115,14 @@ export class Translator {
     for (let i = 0; i < 2; i++) this.pulse[i].frame(T, cur[i], next[i], PW[cur[i].aux] + off[i] & 0xfff);
     const b = cur[2], n = cur[3];
     this.tri.play(T, b.aux || fx.bass ? PULSE : TRI, b.f, BASS_PW[b.aux] + off[0], b.lvl, 1, b.on);
-    if (n.aux === 4) this.sample(T, n, end);
-    else {
-      // Efter en sampling glider volymen upp igen. Rösten ligger kvar tills bruset behöver den: att släppa den hörs som en duns.
-      if (this.digi) { this.vol = Math.min(15, this.vol + 1); this.global(T, 1, 0x18, fx.modeVol[1] & 0xf0 | this.vol); if (this.vol === 15) this.digi = null; }
-      if (!n.lvl && this.held) return; this.held = false;
-      this.noi.play(T, NOISE_WAVE[n.aux], n.f, NOISE_PW[n.aux], n.lvl, 2, n.on); }
+    this.noi.play(T, NOISE_WAVE[n.aux], n.f, NOISE_PW[n.aux], n.lvl, 2, n.on);
+    this.sample(T, cur[4], end);
   }
-  sample(T, n, end) { // äkta sampling: rösten står still på vågens lägsta punkt, volymen ritar
-    const v = this.noi.v;
-    if (n.on) {
-      if (!this.held) { v.freq(T, 0); v.ctl(T, SAW | TEST); v.sr(T, 15); v.ctl(T + 12, SAW | GATE); this.noi.level = 15; this.noi.wave = SAW; }
-      this.held = true; this.vol = 12; this.digi = { data: n.data, i: 0, t: T };
-    }
+  sample(T, s, end) { // samplingar ritas med volymregistret på chip 2
+    if (!s.aux) { this.digi = null; return; }
+    if (s.on) this.digi = { data: s.data, i: 0, t: T };
     const d = this.digi; if (!d) return;
-    for (; d.t < end; d.t += DIGI_T) this.global(d.t, 1, 0x18, this.fx.modeVol[1] & 0xf0 | d.data[Math.min(d.i++, d.data.length - 1)]);
+    for (const p = digiPeriod(s.lvl); d.t < end; d.t += p) this.global(d.t, 1, 0x18, this.fx.modeVol[1] & 0xf0 | d.data[Math.min(d.i++, d.data.length - 1)]);
   }
   single(T, s) { // jämförelseläge med en SID, utan effekter
     this.global(T, 0, 0x18, 15);

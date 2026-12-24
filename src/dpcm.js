@@ -48,28 +48,32 @@ export function classify(bytes, rate) {
 }
 
 // ---- Samplingar via volymregistret ($D418) på chip 2.
-// Slagverksrösten håller en konstant nivå (vågform mitt i sin lägsta punkt) och volymen ritar
-// vågformen med 4 bitar. Utsignalen är -DC * volym, därför vänds samplingen. Puls 2 går genom
-// samma volym, så viloläget hålls så högt som samplingen tillåter.
-export const DIGI_T = 184; // SID-cykler per sampelpunkt: 5,4 kHz
-const LIM = 14, LIM_A = 0.003, LIM_R = 0.012; // limiter: tak i volymsteg, framförhållning och återgång i sekunder
-const DIGI_G = 0.59;       // volymsteg per DAC-steg som ger samma styrka som på NES
-export function toDigi(bytes, rate, frame, sidClock) { // frame = cykler per bildruta
-  const x = decode(bytes), step = bitRate(rate) / (sidClock / DIGI_T), n = Math.floor(x.length / step); if (n < 8) return null;
-  const y = new Float64Array(n); let lp = x[0], sum = 0, k = 0, o = 0;
-  for (let i = 0; i < x.length && o < n; i++) { lp += (x[i] - lp) * 0.004; sum += x[i] - lp; k++; if (i + 1 >= (o + 1) * step) { y[o++] = -sum / k; sum = k = 0; } }
+// På 6581 ger de tre rösterna en konstant grundnivå, så volymens 4 bitar kan rita vågformen
+// utan att någon röst går åt. Puls 2 och bruset går genom samma volym, så viloläget hålls så
+// högt som samplingen tillåter. Varje punkt är ett fast antal NES-bitar; tonhöjden kommer av
+// hur ofta punkterna spelas, precis som på NES. Samma data räcker alltså till många toner.
+const CLK = 985248 / NES_CLOCK;
+export const tier = rate => rate >= 14 ? 6 : 4;                                        // bitar per punkt
+export const digiPeriod = rate => Math.round(tier(rate) * DMC_PERIOD[rate & 15] * CLK); // SID-cykler per punkt, minst 178
+const DIGI_G = 0.24;                                      // volymsteg per DAC-steg: samma styrka mot pulserna som på NES
+const LIM = 10, LIM_A = 0.003, LIM_R = 0.012;             // limiter: tak i volymsteg, framförhållning och återgång i sekunder
+export const DIGI_PAD = 110;                              // utfyllnad: spelaren stannar på hel bildruta
+export function toDigi(bytes, rate) {
+  const x = decode(bytes), step = tier(rate), n = Math.floor(x.length / step), pts = 985248 / digiPeriod(rate); if (bytes.length < 4) return null;
+  const y = new Float64Array(n); let lp = x[0];
+  for (let o = 0, i = 0; o < n; o++) { let sum = 0; for (let k = 0; k < step; k++, i++) { lp += (x[i] - lp) * 0.004; sum += x[i] - lp; } y[o] = sum / step; }
   // Limiter: samma styrka som på NES så långt fyra bitar räcker, bara topparna pressas ihop.
-  const pts = sidClock / DIGI_T, env = new Float64Array(n), up = Math.exp(-1 / (pts * LIM_A)), down = Math.exp(-1 / (pts * LIM_R)); let a0 = 0;
-  for (let i = n - 1; i >= 0; i--) env[i] = a0 = Math.max(Math.abs(y[i]) * DIGI_G, a0 * up);
-  a0 = 0; for (let i = 0; i < n; i++) { a0 = Math.max(env[i], a0 * down); y[i] *= DIGI_G * Math.min(1, LIM / Math.max(a0, 1e-9)); }
-  const rel = Math.exp(-1 / (pts * 0.05));
-  const peak = new Float64Array(n); let p = 0; // framförhållning 20 ms, sjunker på 50 ms
-  for (let i = n - 1, a = Math.round(sidClock / DIGI_T * 0.02); i >= 0; i--) { p = Math.max(y[i], p * Math.exp(-3 / a)); peak[i] = p; }
-  p = 0; for (let i = 0; i < n; i++) peak[i] = p = Math.max(peak[i], p * rel);
-  const frames = Math.max(1, Math.ceil(n * DIGI_T / frame)), len = Math.ceil((frames + 1) * frame / DIGI_T) + 2, out = new Uint8Array(len); let e = 0, last = 12;
-  for (let i = 0; i < len; i++) { // brusformad avrundning
-    const c = i < n ? Math.min(12, Math.max(6, 15 - peak[i])) : 12, w = (i < n ? c + y[i] : last += (12 - last) * 0.05) + e, q = Math.max(0, Math.min(15, Math.round(w)));
+  const env = new Float64Array(n), up = Math.exp(-1 / (pts * LIM_A)), down = Math.exp(-1 / (pts * LIM_R)); let a = 0;
+  for (let i = n - 1; i >= 0; i--) env[i] = a = Math.max(Math.abs(y[i]) * DIGI_G, a * up);
+  a = 0; for (let i = 0; i < n; i++) { a = Math.max(env[i], a * down); y[i] *= DIGI_G * Math.min(1, LIM / Math.max(a, 1e-9)); }
+  // Vilonivån: sjunker i förväg (20 ms) så att topparna får plats under 15, och stiger långsamt igen.
+  const peak = new Float64Array(n), rise = Math.exp(-1 / (pts * 0.05)), look = Math.exp(-3 / (pts * 0.02)); let p = 0;
+  for (let i = n - 1; i >= 0; i--) peak[i] = p = Math.max(y[i], p * look);
+  p = 0; for (let i = 0; i < n; i++) peak[i] = p = Math.max(peak[i], p * rise);
+  const out = new Uint8Array(n + DIGI_PAD); let e = 0, c = 15;
+  for (let i = 0; i < out.length; i++) { // brusformad avrundning
+    c = i < n ? Math.max(7, 15 - peak[i]) : c + (15 - c) * 0.06; const w = c + (i < n ? y[i] : 0) + e, q = Math.max(0, Math.min(15, Math.round(w)));
     e = Math.max(-0.5, Math.min(0.5, w - q)) * 0.7; out[i] = q;
   }
-  return { data: out, frames };
+  return { data: out, n };
 }

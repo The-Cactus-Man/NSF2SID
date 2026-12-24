@@ -16,7 +16,7 @@ for (let at = 0, k; at < songs.length; at += k) {
     for (let i = 0; i < total; i++) {
       c.frame(); frames++;
       const r = cap.rows[i < n ? i : cap.loop + (i - cap.loop) % (n - cap.loop)];
-      for (let ch = 0; ch < 4; ch++) if (r[ch].lvl !== m('clv', ch) || (r[ch].aux === 4 ? img.addrs[k](r[ch].f) : r[ch].f) !== (m('cfl', ch) | m('cfh', ch) << 8) || r[ch].aux !== m('cau', ch) || r[ch].on !== m('con', ch)) { if (!wrong++) console.log('första felet: låt', l[k] + 1, 'bildruta', i, 'stämma', ch); }
+      for (let ch = 0; ch < 5; ch++) if (r[ch].lvl !== m('clv', ch) || (ch === 4 && r[ch].aux ? img.addrs[k](r[ch].f) : r[ch].f) !== (m('cfl', ch) | m('cfh', ch) << 8) || r[ch].aux !== m('cau', ch) || r[ch].on !== m('con', ch)) { if (!wrong++) console.log('första felet: låt', l[k] + 1, 'bildruta', i, 'stämma', ch); }
     }
   });
   max = Math.max(max, c.max); bad += c.bad.length; lost += c.lost;

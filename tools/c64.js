@@ -10,19 +10,19 @@ export class C64 {
     const timer = () => { const e = this.cpu.cycles - this.t0; return this.latch - e % (this.latch + 1); };
     this.key = 0xff; let acked = 0; // $dc0d: har timern slagit runt sedan sist?
     const icr = () => { const n = Math.floor((this.cpu.cycles - this.t0) / (this.latch + 1)), f = n !== acked; acked = n; return f ? 1 : 0; };
-    const ack2 = () => { const d = this.d2; d.acked = Math.floor((this.cpu.cycles - d.t0) / (d.latch + 1)); d.line = false; };
+    const ack2 = () => { const d = this.d2; const n = Math.floor((this.cpu.cycles - d.t0) / (d.latch + 1)); if (d.want !== d.latch) { d.t0 += n * (d.latch + 1); d.latch = d.want; d.acked = 0; } else d.acked = n; d.line = false; };
     const read = a => a === 0xdd0c || a === 0xdd0d ? (ack2(), a === 0xdd0c ? ram[a] : 0) : a === 0xdc0d ? icr() : a === 0xdc01 ? this.key : a === 0xdc04 ? timer() & 255 : a === 0xdc05 ? timer() >> 8 : a >= 0xd400 && a < 0xd800 ? 0 : ram[a];
     const write = (a, v) => {
       const c = a >= 0xd400 && a < 0xd419 ? 0 : a >= this.sid2 && a < this.sid2 + 25 ? 1 : -1;
       if (c >= 0) { this.sync(); const r = a - (c ? this.sid2 : 0xd400); this.sid[c].write(r, v); this.log?.({ t: this.cpu.cycles, chip: c, reg: r, v }); return; }
-      if (a >> 8 === 0xdd) { const d = this.d2, r = a & 15; if (r === 4) d.latch = d.latch & 0xff00 | v; else if (r === 5) d.latch = d.latch & 255 | v << 8; else if (r === 14) { if (v & 0x10) { d.t0 = this.cpu.cycles; d.acked = 0; } } else if (r === 13) { if (v & 1) d.mask = v >> 7; } else ram[a] = v; return; }
+      if (a >> 8 === 0xdd) { const d = this.d2, r = a & 15; if (r === 4 || r === 5) { d.want = r === 4 ? d.want & 0xff00 | v : d.want & 255 | v << 8; } else if (r === 14) { if (v & 0x10) { d.latch = d.want; d.t0 = this.cpu.cycles; d.acked = 0; } } else if (r === 13) { if (v & 1) d.mask = v >> 7; } else ram[a] = v; return; }
       if (a === 0x318 || a === 0x319 || a === 0xfffa || a === 0xfffb) { ram[a] = v; return; }
       if (a === 0xdc04) this.latch = this.latch & 0xff00 | v; else if (a === 0xdc05) this.latch = this.latch & 255 | v << 8;
       else if (a === 0xdc0e) { if (v & 0x10) this.t0 = this.cpu.cycles; }
       else if (a === 0xd011 || a === 1 || a === 0xdc0d || a === 0xdc00) ram[a] = v;
       else { if (!(a >= 0xf7 && a <= 0xfe) && !(a >= 0x100 && a < 0x200) && !(a >= load && a < this.top)) this.bad.push(a.toString(16)); ram[a] = v; }
     };
-    this.nmis = 0; this.lost = 0; this.d2 = { latch: 0xffff, t0: 0, mask: 0, acked: 0, line: false };
+    this.nmis = 0; this.lost = 0; this.d2 = { latch: 0xffff, want: 0xffff, t0: 0, mask: 0, acked: 0, line: false };
     ram[1] = 0x37; this.cpu = new Cpu(read, write); this.max = 0;
   }
   sync() { const n = this.cpu.cycles - this.t; if (n > 0) { if (this.sound) for (const s of this.sid) s.run(n); this.t = this.cpu.cycles; } }

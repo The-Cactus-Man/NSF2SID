@@ -18,6 +18,10 @@ export function parseNsf(buf) {
   };
 }
 
+// Använder låten samplingar under den första minuten? (några tiotal ms att ta reda på)
+export function usesSamples(nsf, song) {
+  const m = new NsfMachine(nsf, song, 48000, true); for (let i = 0; i < 60e6 / nsf.speed; i++) { const h = m.frame().dmc.hit; if (h && h.len > 3) return true; } return false;
+}
 export class NsfMachine {
   constructor(nsf, song, outRate, quiet = false) {
     this.nsf = nsf;

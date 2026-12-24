@@ -202,9 +202,11 @@ cpsong: lda (p),y
  sta SID1+$18
  ldy #20         ; puls 2 går inte genom filtret i låtar med samplingar
  lda (p),y
+ sta route2
  sta SID2+$17
  iny
  lda (p),y
+ sta vol2
  sta SID2+$18
  ldy #3
 parkall: sty tmp
@@ -473,7 +475,17 @@ done: jsr readrow  ; först nu: beräkningen före SLOT är den trånga delen
  jsr later
  ldx #1
  jsr later
- pla
+ lda #${fx.route[0]}  ; skrivs om varje bildruta: då hörs chip 2 även om det slås på mitt i låten
+ sta SID1+$17
+ lda #${fx.modeVol[0]}
+ sta SID1+$18
+ lda route2
+ sta SID2+$17
+ lda digion      ; samplingen sköter volymen själv
+ bne volset
+ lda vol2
+ sta SID2+$18
+volset: pla
  sta $01
  rts
 
@@ -1020,7 +1032,7 @@ vars:
 ${[['nlv', 5], ['nau', 5], ['non', 5], ['nfl', 5], ['nfh', 5], ['clv', 5], ['cau', 5], ['con', 5], ['cfl', 5], ['cfh', 5],
    ['dur', 5], ['left', 5], ['tokl', 5], ['tokh', 5], ['loopl', 5], ['looph', 5], ['evl', 5], ['evh', 5], ['level', 5], ['swave', 5],
    ['mode', 2], ['vn', 2], ['prep', 2], ['act', 2], ['fl', 2], ['fh', 2], ['acc0', 2], ['acc1', 2], ['acc2', 2], ['dtl', 2], ['dth', 2],
-   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2], ['digion', 1]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
+   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2], ['digion', 1], ['route2', 1], ['vol2', 1]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
 varend:
 next = nlv
 cur = clv

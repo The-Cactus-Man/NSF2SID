@@ -1,4 +1,4 @@
-// node tools/export.js <fil.nsf> [låtar=alla | 1-24 | 3,14] [--sid 0..100] [--utan bas,lead,pwm,trummor] [--sid2 d420] [--ut mapp]
+// node tools/export.js <fil.nsf> [låtar=alla | 1-24 | 3,14] [--sid 0..100] [--utan bas,lead,pwm,trummor,samplingar] [--sid2 d420] [--ut mapp]
 // Skriver .sid (PSID v3, två SID) och .prg. Får inte allt plats delas det på flera filer.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -11,7 +11,7 @@ const opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a.spli
 const amount = +opt('sid', 0) / 100, no = opt('utan', '').split(','), sid2 = parseInt(opt('sid2', 'd420'), 16), out = opt('ut', 'out');
 const [file, list = 'alla'] = a, nsf = parseNsf(readFileSync(findFile(file)));
 mkdirSync(out, { recursive: true });
-const fx = { amount, bass: !no.includes('bas'), lead: !no.includes('lead'), pwm: !no.includes('pwm'), drums: !no.includes('trummor') };
+const fx = { amount, bass: !no.includes('bas'), lead: !no.includes('lead'), pwm: !no.includes('pwm'), drums: !no.includes('trummor'), digi: !no.includes('samplingar') };
 let songs = list === 'alla' ? Array.from({ length: nsf.songs }, (_, i) => i)
   : list.split(',').flatMap(x => { const [p, q = p] = x.split('-').map(Number); return Array.from({ length: q - p + 1 }, (_, i) => p + i - 1); });
 songs = songs.filter(s => s >= 0 && s < nsf.songs);

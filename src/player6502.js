@@ -1,18 +1,21 @@
 // C64-spelrutinen. Samma logik som translator.js, i 6502-assembler.
 //
 // Tidslinje per bildruta (CIA 1 timer A räknar ner från N-1):
-//   0      läs nästa rad, räkna LFO, filter, faser och väntetider
+//   0      räkna LFO, filter, faser och väntetider
 //   SINGLES filter, bas och brus
 //   SLOT   puls 1, GAP cykler senare puls 2. 
 //   +dt    fasriktiga röstbyten, väntade in mot timern, minst 1024 cykler efter SLOT
-//   sist   reservröster parkeras och förbereds (klart långt före nästa SLOT)
+//   sist   nästa rad läses, reservröster parkeras och förbereds (klart långt före nästa SLOT)
 // Data: varje stämma är en ström av block. 1..63 = så många händelser följer,
 // $80+n + adress = spela n händelser från en tidigare plats, 0 = börja om från loopen.
-// Händelse: antal bildrutor, lvl | aux<<4 | on<<6, frekvens lo, hi.
+// Händelse: antal bildrutor, lvl | aux<<4 | on<<7, frekvens lo, hi (aux 4: adress till sampling).
+// Samplingar: CIA 2 timer A ger ett NMI var DIGI_T:e cykel som skriver nästa volymvärde till chip 2 (39 cykler).
+// Runt exakta skrivningar spärras NMI:t. Det väntar då och kommer direkt efteråt, så inget tappas.
 import { assemble } from './asm6502.js';
-import { PW, NOISE_PW, NOISE_WAVE, BASS_PW, LFO_STEP, MAX_WAIT, MID, PARK } from './translator.js';
+import { DIGI_T } from './dpcm.js';
+import { PW, NOISE_PW, NOISE_WAVE, BASS_PW, LFO_STEP, MAX_WAIT, MID, PARK, PARK_F } from './translator.js';
 
-export const ORG = 0x0801, SLOT = 6400, GAP = 400, SINGLES = 5600;
+export const ORG = 0x0801, SLOT = 7200, GAP = 400, SINGLES = 6400;
 const lo = a => a.map(x => x & 255).join(','), hi = a => a.map(x => x >> 8).join(',');
 
 function mulAdd(N) { // acc += f * N (24 bitar), utrullat för konstanten N
@@ -37,13 +40,31 @@ SID2 = ${sid2}
 stubend: .word 0
  jmp prg         ; SYS 2061
 ; ---- vänta till exakt wh:wl på timern. Ligger först så att hoppen inte korsar en sidgräns.
-wait: lda $dc05
+wait: lda digion
+ beq waitex
+ lda wl          ; spärra samplingens NMI 75 cykler i förväg
+ clc
+ adc #75
+ sta nl
+ lda wh
+ adc #0
+ sta nh
+waitn: lda $dc05
+ cmp nh
+ bcc waitm
+ bne waitn
+ lda $dc04
+ cmp nl
+ bcs waitn
+waitm: lda #$01
+ sta $dd0d
+waitex: lda $dc05
  cmp wh
  bcc waitok
- bne wait
+ bne waitex
  lda $dc04
  cmp wl
- bcs wait
+ bcs waitex
 waitok: lda wl
  sec
  sbc $dc04       ; så många cykler för sent är vi (0-47) ...
@@ -54,6 +75,23 @@ wait2: sta slide+1
  clv
 slide: bvc slide+2 ; ... så hoppa över lika många cykler här
  .byte ${new Array(46).fill('$c9').join(',')},$c5,$ea
+ rts
+; ---- samplingens NMI
+nmi: sta nmia+1
+nmip: lda $ffff
+ sta SID2+$18
+ inc nmip+1
+ bne nmia
+ inc nmip+2
+nmia: lda #0
+ jmp $dd0c       ; där ligger RTI, och läsningen av $dd0d på köpet kvitterar avbrottet
+; ---- släpp fram NMI igen (rör inte A, X, Y)
+rearm: pha
+ lda digion
+ beq rearm1
+ lda #$81
+ sta $dd0d
+rearm1: pla
  rts
 ; ---- fristående .prg: mellanslag = nästa låt
 prg: sei
@@ -109,6 +147,23 @@ init: ldy #0
  pha
  lda #$35
  sta $01
+ lda #$7f        ; inga NMI från CIA 2
+ sta $dd0d
+ lda $dd0d
+ lda #$40        ; RTI i $dd0c
+ sta $dd0c
+ lda #<nmi
+ sta $0318
+ sta $fffa
+ lda #>nmi
+ sta $0319
+ sta $fffb
+ lda #<${DIGI_T - 1}
+ sta $dd04
+ lda #>${DIGI_T - 1}
+ sta $dd05
+ lda #$11
+ sta $dd0e
  lda #$0b        ; släck skärmen: inga badlines som stör tidtagningen
  sta $d011
  lda #0
@@ -138,6 +193,8 @@ cpsong: lda (p),y
  inx
  cpx #4
  bne cpsong
+ lda #15
+ sta digvol
  lda #63
  sta env
  sta env+1
@@ -253,9 +310,10 @@ rrev: dec left,x
  lsr
  lsr
  pha
- and #3
+ and #7
  sta nau,x
  pla
+ lsr
  lsr
  lsr
  sta non,x
@@ -280,7 +338,6 @@ cpnext: lda next,x
  sta cur,x
  dex
  bpl cpnext
- jsr readrow
 ; pulsbredds-LFO
  ldx #1
 lfo: lda lfl,x
@@ -348,6 +405,7 @@ fltok: sta cut,x
  sta SID1+$16
  lda cut+1
  sta SID2+$16
+ jsr rearm
 ; bas = stämma 2, brus = stämma 3
  lda #<SID1+14
  sta pa
@@ -369,6 +427,27 @@ fltok: sta cut,x
  lda #>SID2+14
  sta pa+1
  ldy cau+3
+ cpy #4
+ bne nodigi
+ jsr digi
+ jmp digiok
+nodigi: lda digvol   ; volymen glider upp efter en sampling
+ cmp #15
+ bcs volok
+ lda #0
+ sta digion
+ lda #$7f
+ sta $dd0d
+ inc digvol
+ lda digvol
+ ora #${fx.modeVol[1] & 0xf0}
+ sta SID2+$18
+volok: lda clv+3
+ bne nohold
+ lda held
+ bne digiok
+nohold: lda #0
+ sta held
  lda nwave,y
  sta wave
  lda npwl,y
@@ -377,7 +456,7 @@ fltok: sta cut,x
  sta sph
  ldx #3
  jsr single
- ldx #0
+digiok: ldx #0
  jsr now
  ldx #1
  jsr now
@@ -412,13 +491,47 @@ second: ldx #1
  cmp #2
  bne done
  jsr swap
-done: ldx #0
+done: jsr readrow  ; först nu: beräkningen före SLOT är den trånga delen
+ ldx #0
  jsr later
  ldx #1
  jsr later
  pla
  sta $01
  rts
+
+; ---- sampling: starta om on är satt. Rösten står still på vågens lägsta punkt.
+digi: lda con+3
+ beq digirts
+ lda #$7f
+ sta $dd0d
+ lda cfl+3
+ sta nmip+1
+ lda cfh+3
+ sta nmip+2
+ lda held
+ bne digigo
+ sta SID2+14
+ sta SID2+15
+ lda #$28
+ sta SID2+18
+ lda #$f0
+ sta SID2+20
+ lda #$21
+ sta SID2+18
+ sta held
+digigo: lda #12
+ sta digvol
+ lda #15
+ sta level+3
+ lda #$20
+ sta swave+3
+ lda #1
+ sta digion
+ lda $dd0d
+ lda #$81
+ sta $dd0d
+digirts: rts
 
 ; ---- bestäm vad pulspar X ska göra
 calc: lda #0
@@ -721,7 +834,7 @@ start: jsr setpw
  sta (pa),y
  lda vn,x
  sta level,x
-nowrts: rts
+nowrts: jmp rearm
 now0: lda vn,x
  beq nowsr
  jsr setpw
@@ -733,7 +846,7 @@ nowsr: lda vn,x
  asl
  ldy #6
  sta (pa),y
- rts
+ jmp rearm
 setpw: ldy #2
  lda ppl,x
  sta (pa),y
@@ -796,15 +909,18 @@ swap: lda sstl,x
  jmp start
 
 ; ---- nollställ rösten i pb och kör ackumulatorn till exakt MID
-park: ldy #2
+park: lda #$01
+ sta $dd0d       ; tiden mellan skrivningarna nedan måste vara exakt
+ ldy #2
  lda #0
  sta (pb),y
  iny
  sta (pb),y
  ldy #0
+ lda #${PARK_F & 255}
  sta (pb),y
  iny
- lda #$80
+ lda #${PARK_F >> 8}
  sta (pb),y
  ldy #4
  lda #$48
@@ -819,10 +935,12 @@ parkw: dey
  ldy #1
  lda #0
  sta (pb),y      ; ... till denna: PARK cykler
+ dey
+ sta (pb),y
  ldy #4
  lda #$20
  sta (pb),y
- rts
+ jmp rearm
 
 ; ---- bas/brus: X = stämma 2 eller 3, pa = röst
 single: lda clv,x
@@ -908,6 +1026,8 @@ ssth: .byte >SW0+8,>SW1+8
 SW2 = ${N - 1 - SINGLES}
 SW0 = ${N - 1 - SLOT}
 SW1 = ${N - 1 - SLOT - GAP}
+nl: .byte 0
+nh: .byte 0
 pwtl: .byte ${lo(fx.pw)}
 pwth: .byte ${hi(fx.pw)}
 swp1: .byte ${(fx.sweep[0] || new Array(64).fill(0)).join(',')}
@@ -917,7 +1037,7 @@ vars:
 ${[['nlv', 4], ['nau', 4], ['non', 4], ['nfl', 4], ['nfh', 4], ['clv', 4], ['cau', 4], ['con', 4], ['cfl', 4], ['cfh', 4],
    ['dur', 4], ['left', 4], ['tokl', 4], ['tokh', 4], ['loopl', 4], ['looph', 4], ['evl', 4], ['evh', 4], ['level', 4], ['swave', 4],
    ['mode', 2], ['vn', 2], ['prep', 2], ['act', 2], ['fl', 2], ['fh', 2], ['acc0', 2], ['acc1', 2], ['acc2', 2], ['dtl', 2], ['dth', 2],
-   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
+   ['lfl', 2], ['lfh', 2], ['offl', 2], ['offh', 2], ['ppl', 2], ['pph', 2], ['env', 2], ['fhk', 2], ['cut', 2], ['digion', 1], ['held', 1], ['digvol', 1]].map(([n, k]) => `${n}: .byte ${new Array(k).fill(0)}`).join('\n')}
 varend:
 next = nlv
 cur = clv

@@ -28,7 +28,7 @@ export class Engine {
   // En bildruta: { sid: [Float32Array per chip], nes: Float32Array, state }
   frame() {
     const total = SID_CLOCK * this.nsf.speed / 1e6 + this.tf, n = Math.floor(total); this.tf = total - n;
-    const writes = this.tr.frame(this.T, this.cur, this.next), end = this.T + n;
+    const writes = this.tr.frame(this.T, this.cur, this.next, this.T + n), end = this.T + n;
     if (this.log) for (const w of writes) this.log({ ...w });
     let t = this.T;
     for (const w of writes) {

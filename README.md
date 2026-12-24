@@ -51,7 +51,8 @@ Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var
 
 ## Saknas
 
-- Samplingar (DPCM) spelas inte upp på SID utan ersätts: bassamplingar blir en basröst, trummor blir SID-trummor (`src/dpcm.js`). Tal och röster blir därför trummor. Triangeln flyttar eller tystnar när en sampelbas spelar.
+- Samplingar (DPCM) spelas upp på riktigt: slagverksrösten på chip 2 håller en konstant nivå och `$D418` ritar vågformen med 4 bitar i 5,4 kHz (`toDigi` i `src/dpcm.js`, NMI från CIA 2 på C64). Bruset tystnar så länge, och puls 2 påverkas lite av volymen. Knappen Samplingar i spelaren eller `--utan samplingar` byter till SID-trummor.
+- Bassamplingar (t.ex. Sunsoft) spelas alltid som ton på basrösten, annars skulle bruset vara tyst låten igenom.
 - Extraljudchip (VRC6 m.fl.) hörs inte alls
 - NSF som laddas under $8000 stöds inte
 - NES "metalliska" brus efterliknas med en smal pulsvåg

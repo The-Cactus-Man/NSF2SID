@@ -46,3 +46,30 @@ export function classify(bytes, rate) {
   if (zc >= 1300 || mid.length >= 2) return { ...base, kind: 'virvel', p0: Math.min(220, Math.max(140, p0 || 180)) };
   return { ...base, kind: 'kagge' };
 }
+
+// ---- Samplingar via volymregistret ($D418) på chip 2.
+// Slagverksrösten håller en konstant nivå (vågform mitt i sin lägsta punkt) och volymen ritar
+// vågformen med 4 bitar. Utsignalen är -DC * volym, därför vänds samplingen. Puls 2 går genom
+// samma volym, så viloläget hålls så högt som samplingen tillåter.
+export const DIGI_T = 184; // SID-cykler per sampelpunkt: 5,4 kHz
+const LIM = 14, LIM_A = 0.003, LIM_R = 0.012; // limiter: tak i volymsteg, framförhållning och återgång i sekunder
+const DIGI_G = 0.59;       // volymsteg per DAC-steg som ger samma styrka som på NES
+export function toDigi(bytes, rate, frame, sidClock) { // frame = cykler per bildruta
+  const x = decode(bytes), step = bitRate(rate) / (sidClock / DIGI_T), n = Math.floor(x.length / step); if (n < 8) return null;
+  const y = new Float64Array(n); let lp = x[0], sum = 0, k = 0, o = 0;
+  for (let i = 0; i < x.length && o < n; i++) { lp += (x[i] - lp) * 0.004; sum += x[i] - lp; k++; if (i + 1 >= (o + 1) * step) { y[o++] = -sum / k; sum = k = 0; } }
+  // Limiter: samma styrka som på NES så långt fyra bitar räcker, bara topparna pressas ihop.
+  const pts = sidClock / DIGI_T, env = new Float64Array(n), up = Math.exp(-1 / (pts * LIM_A)), down = Math.exp(-1 / (pts * LIM_R)); let a0 = 0;
+  for (let i = n - 1; i >= 0; i--) env[i] = a0 = Math.max(Math.abs(y[i]) * DIGI_G, a0 * up);
+  a0 = 0; for (let i = 0; i < n; i++) { a0 = Math.max(env[i], a0 * down); y[i] *= DIGI_G * Math.min(1, LIM / Math.max(a0, 1e-9)); }
+  const rel = Math.exp(-1 / (pts * 0.05));
+  const peak = new Float64Array(n); let p = 0; // framförhållning 20 ms, sjunker på 50 ms
+  for (let i = n - 1, a = Math.round(sidClock / DIGI_T * 0.02); i >= 0; i--) { p = Math.max(y[i], p * Math.exp(-3 / a)); peak[i] = p; }
+  p = 0; for (let i = 0; i < n; i++) peak[i] = p = Math.max(peak[i], p * rel);
+  const frames = Math.max(1, Math.ceil(n * DIGI_T / frame)), len = Math.ceil((frames + 1) * frame / DIGI_T) + 2, out = new Uint8Array(len); let e = 0, last = 12;
+  for (let i = 0; i < len; i++) { // brusformad avrundning
+    const c = i < n ? Math.min(12, Math.max(6, 15 - peak[i])) : 12, w = (i < n ? c + y[i] : last += (12 - last) * 0.05) + e, q = Math.max(0, Math.min(15, Math.round(w)));
+    e = Math.max(-0.5, Math.min(0.5, w - q)) * 0.7; out[i] = q;
+  }
+  return { data: out, frames };
+}

@@ -27,4 +27,4 @@ for (let k = 0; k < 2; k++) {
   console.log(nsf.title, song, 'SID', amt + '%', 'chip', k + 1, '| klangkorr', corr(X, Y).toFixed(4), '| medelavvikelse', (d / X.length).toFixed(2), 'dB | nivåskillnad', (10 * Math.log10(rb / ra)).toFixed(2), 'dB');
 }
 err.sort((a, b) => a - b); const q = f => err.length ? err[Math.floor((err.length - 1) * f)].toFixed(2) : '-';
-console.log(`   beräkning klar senast ${calc} av SLOT ${SLOT} | röstbyten ${err.length}, fasfel % av en period: 5%/50%/95% ${q(.05)} / ${q(.5)} / ${q(.95)} | max ${c.max} av ${c.N} cykler | felskrivningar ${c.bad.length} | inoff. ${c.cpu.illegal}`);
+console.log(`   beräkning klar senast ${calc} av SLOT ${SLOT} | röstbyten ${err.length}, fasfel % av en period: 5%/50%/95% ${q(.05)} / ${q(.5)} / ${q(.95)} | max ${c.max} av ${c.N} cykler | NMI ${c.nmis}, tappade ${c.lost} | felskrivningar ${c.bad.length} | inoff. ${c.cpu.illegal}`);

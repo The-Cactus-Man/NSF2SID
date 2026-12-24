@@ -5,11 +5,12 @@
 // Rad = 4 stämmor (puls 1, puls 2, bas, brus) om { f, lvl, aux, on }
 //   f   SID-frekvens (0 när lvl = 0),  lvl 0..15
 //   aux puls: NES pulsbredd 0..3. Bas: 0 triangel (eller fx-bas), 1 sampelbas (puls).
-//       Slagverk: 0 brus, 1 fyrkant, 2 smal puls, 3 triangel
+//       Slagverk: 0 brus, 1 fyrkant, 2 smal puls, 3 triangel,
+//       4 äkta sampling: f är då numret i Arranger.digis
 //   on  1 = nytt anslag (startar om filtersvepet, och på bas/slagverk även envelopen)
 import { NES_CLOCK, NOISE_PERIOD } from './apu.js';
 import { SID_CLOCK } from './sid.js';
-import { classify, bitRate } from './dpcm.js';
+import { classify, bitRate, toDigi } from './dpcm.js';
 
 export function sidFreq(hz) {
   if (!(hz > 0)) return 0;
@@ -37,7 +38,7 @@ const sweep = (hi, lo, tau) => Array.from({ length: 64 }, (_, i) => HZ(lo + (hi 
 export function buildFx(o = FX_OFF) {
   const s = Math.max(0, Math.min(1, o.amount || 0)), bass = o.bass && s > 0, lead = o.lead && s > 0;
   return {
-    drums: o.drums && s > 0, bass, lead,
+    digi: o.digi !== false, drums: o.drums && s > 0, bass, lead,
     pw: Array.from({ length: 128 }, (_, i) => o.pwm ? Math.round((1 - Math.cos(i * Math.PI / 64)) / 2 * 0x580 * s) : 0),
     bassLevel: bass ? 12 : 15,
     sweep: [bass ? sweep(500 + 2700 * s, 400 - 80 * s, 8) : null, lead ? sweep(11000 - 4000 * s, 7000 - 5200 * s, 14) : null],
@@ -51,7 +52,7 @@ const SMP_G = 0.7; // samplingens styrka (DAC-steg, effektivvärde) -> SID-nivå
 const SNARE = [0, 190, 130]; // Hz i bildruta 1 och 2 av ett hårt slag, sedan brus igen
 export class Arranger {
   constructor(fx, frameSecs = 1 / 60) {
-    this.kinds = new Map(); this.smp = null; this.pos = 0; this.age = 0; this.kind = ''; this.triAge = 99; this.triWas = false; this.frameSecs = frameSecs;
+    this.kinds = new Map(); this.digis = []; this.digiAt = new Map(); this.smp = null; this.pos = 0; this.age = 0; this.kind = ''; this.triAge = 99; this.triWas = false; this.frameSecs = frameSecs;
     this.fx = fx; this.last = [0, 1, 2].map(() => ({ f: 0, lvl: 0, held: 0 })); this.hit = 9; this.nv = 0; }
   onset(i, f, lvl) { // nytt anslag: från tystnad, tydlig höjning eller tonbyte efter en hållen ton (inte arpeggio)
     const l = this.last[i], jump = l.f && f && Math.abs(Math.log2(f / l.f)) > 0.065;
@@ -89,7 +90,12 @@ export class Arranger {
     if (d.hit) {
       const b = d.hit.bytes; let sum = d.hit.addr * 31 + b.length; for (let i = 0; i < b.length; i += 7) sum = (sum * 33 + b[i]) >>> 0;
       if (!this.kinds.has(sum)) this.kinds.set(sum, classify(b, d.rate));
-      this.smp = this.kinds.get(sum); this.pos = 0; this.age = 0;
+      this.smp = this.kinds.get(sum); this.pos = 0; this.age = 0; this.digi = -1;
+      if (this.fx.digi && this.smp && this.smp.kind !== 'bas') { // bas spelas som ton: annars skulle bruset tystna låten igenom
+        const key = sum + ':' + d.rate;
+        if (!this.digiAt.has(key)) { const g = toDigi(b, d.rate, this.frameSecs * SID_CLOCK, SID_CLOCK); this.digiAt.set(key, g ? this.digis.push(g) - 1 : -1); }
+        this.digi = this.digiAt.get(key);
+      }
     } else this.age++;
     const k = this.smp; this.kind = ''; if (!k) return null;
     const q = this.pos / k.n * 4; this.pos += bitRate(d.rate) * this.frameSecs; // var i ljudet är vi? (fjärdedelar)
@@ -97,6 +103,10 @@ export class Arranger {
       if (!d.on) { this.smp = null; return null; }
       const x = Math.min(3, Math.max(0, q % 4 - 0.5)), i = Math.floor(x), e = k.e[i] + (k.e[Math.min(3, i + 1)] - k.e[i]) * (x - i);
       this.kind = 'bas'; return { bass: true, row: { f: sidFreq(bitRate(d.rate) / k.lag), lvl: Math.max(1, Math.min(15, Math.round(e * SMP_G))), aux: 1, on: d.hit ? 1 : 0 } };
+    }
+    if (this.digi >= 0 && this.fx.digi) {
+      const g = this.digis[this.digi]; if (this.age >= g.frames || !d.on && this.age && this.age < g.frames - 2) { this.smp = null; return null; }
+      this.kind = 'sampling'; return { bass: false, row: { f: this.digi, lvl: 15, aux: 4, on: this.age ? 0 : 1, data: g.data } };
     }
     const a = this.age, len = Math.max(k.kind === 'kagge' ? 4 : k.kind === 'hög' ? 3 : 6, Math.min(20, Math.round(k.secs / this.frameSecs)));
     if (a >= len) { this.smp = null; return null; }

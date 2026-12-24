@@ -17,7 +17,10 @@ button:disabled, input:disabled { opacity:.45; cursor:default; }
 button:hover { border-color:var(--text); }
 button[aria-pressed=true] { background:var(--text); color:var(--bg); border-color:var(--text); }
 :focus-visible { outline:2px solid var(--hot); outline-offset:2px; }
-select { width:100%; }
+select, input[type=search] { width:100%; }
+input[type=search] { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); padding:7px 10px; margin-bottom:6px; }
+input[type=search]::placeholder { color:var(--dim); }
+select { padding:4px; } option { padding:3px 6px; } optgroup { color:var(--dim); font-style:normal; } option { color:var(--text); } option:checked { color:var(--bg, #352879); background:var(--text) linear-gradient(var(--text), var(--text)); }
 #songs { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; margin-top:10px; }
 #songs button { padding:6px 0; }
 .hint { color:var(--dim); font-size:13px; }
@@ -38,8 +41,10 @@ input[type=range] { accent-color:var(--hot); width:160px; }
 <main>
 <h1>NSF2SID</h1>
 <section>
-  <select id="file" aria-label="NSF-fil"></select>
+  <input id="find" type="search" placeholder="Sök spel eller bolag" aria-label="Sök spel eller bolag">
+  <select id="file" size="12" aria-label="NSF-fil"></select>
   <div id="songs"></div>
+  <p class="hint"><span id="count"></span></p>
   <p class="hint">Lägg fler filer i mappen NSF, eller släpp en .nsf här på sidan.</p>
 </section>
 <section>
@@ -63,11 +68,11 @@ import { NES_CLOCK } from '/src/apu.js';
 import { buildImage, toSid, toPrg } from '/src/export.js';
 const $ = id => document.getElementById(id);
 let ctx, node, an, nsf, buf, song = 0, playing = false, frames = 0;
-const opt = { src: 'sid', chips: 2, width: 0, mute: [0, 0, 0, 0], fx: { amount: 0, bass: true, lead: true, pwm: true, drums: true } };
+const opt = { src: 'sid', chips: 2, width: 0, mute: [0, 0, 0, 0, 0], fx: { amount: 0, bass: true, lead: true, pwm: true, drums: true } };
 const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
 const note = hz => { const n = Math.round(12 * Math.log2(hz / 440) + 69); return NAMES[(n % 12 + 12) % 12] + (Math.floor(n / 12) - 1); };
 
-const CH = ['Puls 1', 'Puls 2', 'Triangel', 'Brus'].map((name, i) => {
+const CH = ['Puls 1', 'Puls 2', 'Triangel', 'Brus', 'Sampling'].map((name, i) => {
   const tr = $('ch').insertRow(); tr.innerHTML = `<td><button aria-pressed="true">${name}</button></td><td></td><td><div class="bar"><i></i></div></td>`;
   const b = tr.querySelector('button');
   b.onclick = () => { opt.mute[i] ^= 1; b.setAttribute('aria-pressed', !opt.mute[i]); send({ opt: { mute: [...opt.mute] } }); };
@@ -90,6 +95,7 @@ function show(s) {
   frames += 2; const t = Math.floor(frames / 60); $('time').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   s.p.forEach((p, i) => { CH[i].txt.textContent = p.vol ? note(NES_CLOCK / 16 / (p.t + 1)) : '---'; CH[i].bar.style.width = p.vol / 15 * 100 + '%'; });
   CH[2].txt.textContent = s.tri.on ? note(NES_CLOCK / 32 / (s.tri.t + 1)) : '---'; CH[2].bar.style.width = s.tri.on ? '100%' : 0;
+  CH[4].txt.textContent = s.kind || (s.dmc ? 'på' : '---'); CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
   CH[3].txt.textContent = s.noi.vol ? 'N' + s.noi.per : '---'; CH[3].bar.style.width = s.noi.vol / 15 * 100 + '%';
 }
 async function setPlay(p) { playing = p; $('play').textContent = p ? 'Paus' : 'Spela'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing: p } }); }
@@ -131,7 +137,7 @@ async function save(kind) {
   } catch (e) { $('saveTxt').textContent = 'Gick inte: ' + e.message; }
 }
 $('saveSid').onclick = () => save('sid'); $('savePrg').onclick = () => save('prg');
-const openFile = async f => load(await (await fetch('/NSF/' + encodeURIComponent(f))).arrayBuffer());
+const openFile = async f => { current = f; load(await (await fetch('/NSF/' + f.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()); };
 $('file').onchange = e => openFile(e.target.value);
 addEventListener('keydown', e => {
   if (/SELECT|INPUT/.test(e.target.tagName)) return;
@@ -150,8 +156,19 @@ const g = $('scope').getContext('2d'), wave = new Float32Array(2048);
 })();
 mode('sid2');
 const files = await (await fetch('/api/list')).json();
-$('file').replaceChildren(...files.map(f => new Option(f.replace(/\.nsf$/i, ''), f)));
-if (files.length) openFile(files[0]); else $('err').textContent = 'Inga .nsf-filer i mappen NSF.';
+let current = '';
+function list() {
+  const words = $('find').value.toLowerCase().replaceAll('_', ' ').split(/\s+/).filter(Boolean), groups = new Map(); let n = 0;
+  for (const f of files) {
+    const nice = f.replace(/\.nsf$/i, '').replaceAll('_', ' '); if (!words.every(w => nice.toLowerCase().includes(w))) continue;
+    const i = nice.lastIndexOf('/'), dir = i < 0 ? 'NSF' : nice.slice(0, i).replaceAll('/', ' / '); if (!groups.has(dir)) groups.set(dir, []);
+    groups.get(dir).push(new Option(nice.slice(i + 1), f, false, f === current)); n++;
+  }
+  $('file').replaceChildren(...[...groups].map(([d, o]) => { const g = document.createElement('optgroup'); g.label = d; g.append(...o); return g; }));
+  $('count').textContent = n === files.length ? `${n} filer` : `${n} av ${files.length} filer`;
+}
+$('find').oninput = list; $('find').onkeydown = e => { if (e.key === 'Enter') { const o = $('file').querySelector('option'); if (o) { o.selected = true; openFile(o.value); } } };
+list(); if (files.length) { $('file').selectedIndex = 0; openFile(files[0]); } else $('err').textContent = 'Inga .nsf-filer i mappen NSF.';
 </script>
 </body>
 </html>

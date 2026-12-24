@@ -1,5 +1,6 @@
-// node tools/verify.js <filindex> <låt> <sid 0..100> [sekunder=12]: exporterad .sid mot spelarens ljud.
-import { readFileSync, readdirSync } from 'node:fs';
+// node tools/verify.js <del av filnamn> <låt> <sid 0..100> [sekunder=12]: exporterad .sid mot spelarens ljud.
+import { readFileSync } from 'node:fs';
+import { findFile } from './files.js';
 import { parseNsf } from '../src/nsf.js';
 import { Engine } from '../src/engine.js';
 import { buildImage, toSid } from '../src/export.js';
@@ -7,7 +8,7 @@ import { SLOT } from '../src/player6502.js';
 import { C64 } from './c64.js';
 import { MID } from '../src/translator.js';
 import { bands, corr } from './compare.js';
-const [fi, song, amt, secs = 12] = process.argv.slice(2).map(Number), nsf = parseNsf(readFileSync('NSF/' + readdirSync('NSF').filter(f => /\.nsf$/i.test(f))[fi]));
+const fi = process.argv[2], [song, amt, secs = 12] = process.argv.slice(3).map(Number), nsf = parseNsf(readFileSync(findFile(fi)));
 const fx = { amount: amt / 100, bass: true, lead: true, pwm: true, drums: true }, F = secs * 60;
 const e = new Engine(nsf, song - 1, { fx }), A = [[], []], B = [[], []];
 for (let i = 0; i < F; i++) e.frame().sid.forEach((a, c) => { for (const x of a) A[c].push(x); });

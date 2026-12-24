@@ -9,20 +9,20 @@ export class Engine {
   constructor(nsf, song, { rate = 48000, chips = 2, log = null, fx } = {}) {
     this.rate = rate; this.nsf = nsf; this.log = log;
     this.nes = new NsfMachine(nsf, song, rate);
-    this.mute = [0, 0, 0, 0]; this.frames = 0;
+    this.mute = [0, 0, 0, 0, 0]; this.frames = 0;
     this.T = 0; this.tf = 0;
-    this.arr = new Arranger(this.fx = buildFx(fx)); this.setChips(chips);
+    this.arr = new Arranger(this.fx = buildFx(fx), nsf.speed / 1e6); this.setChips(chips);
     this.cur = this.advance(); this.next = this.advance();
   }
   setChips(n) { this.chips = n; this.tr = new Translator(n, this.fx); this.sid = Array.from({ length: n }, () => new SidChip(this.rate)); }
   setFx(o) { this.fx = this.arr.fx = this.tr.fx = buildFx(o); }
-  setMute(m) { this.mute = m; for (let i = 0; i < 4; i++) this.nes.apu.mute[i] = m[i]; }
+  setMute(m) { this.mute = m; for (let i = 0; i < 5; i++) this.nes.apu.mute[i] = m[i]; }
   advance() {
     const s = this.nes.frame(), m = this.mute;
     s.audio = Float32Array.from(this.nes.apu.rs.out); this.nes.apu.rs.out.length = 0;
     s.p.forEach((p, i) => { if (m[i]) p.vol = 0; });
-    if (m[2]) s.tri.on = false; if (m[3]) s.noi.vol = 0;
-    s.row = this.arr.row(s);
+    if (m[2]) s.tri.on = false; if (m[3]) s.noi.vol = 0; if (m[4]) { s.dmc.on = false; s.dmc.hit = null; this.arr.smp = null; }
+    s.row = this.arr.row(s); s.kind = this.arr.kind; if (s.dmc.hit) s.dmc.hit = null;
     return s;
   }
   // En bildruta: { sid: [Float32Array per chip], nes: Float32Array, state }

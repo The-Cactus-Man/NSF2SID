@@ -35,7 +35,7 @@ function findLooseLoop(rows) {
 }
 
 export function capture(nsf, song, fxOpt, maxSecs = 300) {
-  const m = new NsfMachine(nsf, song, 48000, true), arr = new Arranger(buildFx(fxOpt)), rows = [], keys = [], ids = new Map(), hz = 1e6 / nsf.speed;
+  const m = new NsfMachine(nsf, song, 48000, true), arr = new Arranger(buildFx(fxOpt), nsf.speed / 1e6), rows = [], keys = [], ids = new Map(), hz = 1e6 / nsf.speed;
   const silent = r => !r.some(v => v.lvl); let loop = null, quiet = 0;
   for (const secs of [60, 120, 200, maxSecs]) {
     while (rows.length < secs * hz) {

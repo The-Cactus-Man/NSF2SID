@@ -1,8 +1,9 @@
-// node tools/scan.js: provkör alla låtar i NSF/ och skriver en översikt.
-import { readFileSync, readdirSync } from 'node:fs';
+// node tools/scan.js [del av filnamn]: provkör alla låtar och skriver en översikt.
+import { readFileSync } from 'node:fs';
+import { allFiles, findFile } from './files.js';
 import { parseNsf, NsfMachine } from '../src/nsf.js';
-for (const f of readdirSync('NSF').filter(f => /\.nsf$/i.test(f))) {
-  const nsf = parseNsf(readFileSync('NSF/' + f));
+for (const f of process.argv[2] ? [findFile(process.argv[2])] : allFiles()) {
+  const nsf = parseNsf(readFileSync(f));
   console.log(`\n${nsf.title} | ${nsf.songs} låtar | load ${nsf.load.toString(16)} init ${nsf.init.toString(16)} play ${nsf.play.toString(16)} | ${nsf.speed} us | banker ${nsf.banks} | extrachip ${nsf.chips.join() || '-'}`);
   for (let s = 0; s < nsf.songs; s++) {
     const m = new NsfMachine(nsf, s, 48000), on = [0, 0, 0, 0]; let rise = 0, short = 0, last = [0, 0], F = 1200;

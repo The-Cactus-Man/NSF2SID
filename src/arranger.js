@@ -4,10 +4,12 @@
 //
 // Rad = 4 stämmor (puls 1, puls 2, bas, brus) om { f, lvl, aux, on }
 //   f   SID-frekvens (0 när lvl = 0),  lvl 0..15
-//   aux puls: NES pulsbredd 0..3. Brus: 0 brus, 1 fyrkant, 2 smal puls
-//   on  1 = nytt anslag (startar om filtersvepet)
+//   aux puls: NES pulsbredd 0..3. Bas: 0 triangel (eller fx-bas), 1 sampelbas (puls).
+//       Slagverk: 0 brus, 1 fyrkant, 2 smal puls, 3 triangel
+//   on  1 = nytt anslag (startar om filtersvepet, och på bas/slagverk även envelopen)
 import { NES_CLOCK, NOISE_PERIOD } from './apu.js';
 import { SID_CLOCK } from './sid.js';
+import { classify, bitRate } from './dpcm.js';
 
 export function sidFreq(hz) {
   if (!(hz > 0)) return 0;
@@ -45,9 +47,12 @@ export function buildFx(o = FX_OFF) {
   };
 }
 
+const SMP_G = 0.7; // samplingens styrka (DAC-steg, effektivvärde) -> SID-nivå, satt så att balansen mot pulserna blir som på NES
 const SNARE = [0, 190, 130]; // Hz i bildruta 1 och 2 av ett hårt slag, sedan brus igen
 export class Arranger {
-  constructor(fx) { this.fx = fx; this.last = [0, 1, 2].map(() => ({ f: 0, lvl: 0, held: 0 })); this.hit = 9; this.nv = 0; }
+  constructor(fx, frameSecs = 1 / 60) {
+    this.kinds = new Map(); this.smp = null; this.pos = 0; this.age = 0; this.kind = ''; this.triAge = 99; this.triWas = false; this.frameSecs = frameSecs;
+    this.fx = fx; this.last = [0, 1, 2].map(() => ({ f: 0, lvl: 0, held: 0 })); this.hit = 9; this.nv = 0; }
   onset(i, f, lvl) { // nytt anslag: från tystnad, tydlig höjning eller tonbyte efter en hållen ton (inte arpeggio)
     const l = this.last[i], jump = l.f && f && Math.abs(Math.log2(f / l.f)) > 0.065;
     const on = lvl && (!l.lvl || lvl >= l.lvl + 3 || (jump && l.held >= 4)) ? 1 : 0;
@@ -59,17 +64,50 @@ export class Arranger {
       const lvl = pulseLevel(p.vol), f = lvl ? pulseFreq(p.t) : 0, on = this.onset(i, f, lvl);
       r.push(lvl ? { f, lvl, aux: p.duty, on } : rest);
     });
+    // Två röster ska räcka till fyra källor: triangel, brus, sampelbas och sampeltrumma.
+    const smp = this.sampler(s.dmc);
+    // Basrösten: sampelbas går före triangeln.
     let tf = s.tri.on ? triFreq(s.tri.t) : 0;
     if (this.fx.bass) tf = Math.min(0xffff, tf + (tf >> 8)); // 7 cent isär: unisont med en puls släcker de annars ut varandra
-    const bl = tf ? this.fx.bassLevel : 0, bo = this.onset(2, tf, bl);
-    r.push(bl ? { f: tf, lvl: bl, aux: 0, on: bo } : rest);
+    this.triAge = tf ? (this.triWas ? this.triAge + 1 : 0) : 99; this.triWas = !!tf;
+    if (smp && smp.bass) { this.last[2] = { f: 0, lvl: 0, held: 0 }; r.push(smp.row); }
+    else { const bl = tf ? this.fx.bassLevel : 0, on = this.onset(2, tf, bl); r.push(bl ? { f: tf, lvl: bl, aux: 0, on } : rest); }
+    // Slagverksrösten: sampeltrumma, undanträngd triangel (i anslaget eller när bruset är tyst), brus.
     const n = s.noi, lvl = noiseLevel(n), metal = n.short ? NES_CLOCK / NOISE_PERIOD[n.per] / 93 : 0;
     if (n.vol >= 10 && n.vol >= this.nv + 4) this.hit = 0; else this.hit++;
     this.nv = n.vol;
-    if (!lvl) r.push(rest);
+    if (smp && !smp.bass) r.push(smp.row);
+    else if (smp && tf && (this.triAge < 3 || !lvl)) r.push({ f: tf, lvl: 15, aux: 3, on: this.triAge === 0 ? 1 : 0 });
+    else if (!lvl) r.push(rest);
     else if (metal >= 30) r.push({ f: sidFreq(metal), lvl, aux: 2, on: 0 }); // 93-stegsbruset är egentligen en ton
     else if (this.fx.drums && !n.short && SNARE[this.hit]) r.push({ f: sidFreq(SNARE[this.hit]), lvl, aux: 1, on: 0 });
     else r.push({ f: NOISE_F[n.per], lvl, aux: 0, on: 0 });
     return r;
+  }
+  // Samplingar (DPCM) ersätts med SID-ljud. Ger { bass, row } eller null när inget sampel hörs.
+  sampler(d) {
+    if (d.hit) {
+      const b = d.hit.bytes; let sum = d.hit.addr * 31 + b.length; for (let i = 0; i < b.length; i += 7) sum = (sum * 33 + b[i]) >>> 0;
+      if (!this.kinds.has(sum)) this.kinds.set(sum, classify(b, d.rate));
+      this.smp = this.kinds.get(sum); this.pos = 0; this.age = 0;
+    } else this.age++;
+    const k = this.smp; this.kind = ''; if (!k) return null;
+    const q = this.pos / k.n * 4; this.pos += bitRate(d.rate) * this.frameSecs; // var i ljudet är vi? (fjärdedelar)
+    if (k.kind === 'bas') {
+      if (!d.on) { this.smp = null; return null; }
+      const x = Math.min(3, Math.max(0, q % 4 - 0.5)), i = Math.floor(x), e = k.e[i] + (k.e[Math.min(3, i + 1)] - k.e[i]) * (x - i);
+      this.kind = 'bas'; return { bass: true, row: { f: sidFreq(bitRate(d.rate) / k.lag), lvl: Math.max(1, Math.min(15, Math.round(e * SMP_G))), aux: 1, on: d.hit ? 1 : 0 } };
+    }
+    const a = this.age, len = Math.max(k.kind === 'kagge' ? 4 : k.kind === 'hög' ? 3 : 6, Math.min(20, Math.round(k.secs / this.frameSecs)));
+    if (a >= len) { this.smp = null; return null; }
+    this.kind = k.kind;
+    const top = Math.max(...k.e), loud = Math.min(15, Math.max(6, Math.round(top * SMP_G * 1.5))), fade = Math.max(1, Math.round(loud * Math.min(1, 1.25 * (1 - a / len)))), on = a === 0 ? 1 : 0;
+    const noise = (per, lvl) => ({ f: NOISE_F[per], lvl, aux: 0, on }), tone = (hz, aux, lvl) => ({ f: sidFreq(hz), lvl, aux, on });
+    let row;
+    if (k.kind === 'kagge') row = a === 0 ? noise(9, loud) : tone([0, 150, 95, 65][a] || 50, 1, a < 3 ? loud : fade);
+    else if (k.kind === 'virvel') row = a === 1 ? tone(k.p0, 1, loud) : noise(a ? 5 : 4, a < 2 ? loud : fade);
+    else if (k.kind === 'puka') row = tone(k.p1 + (k.p0 * 1.15 - k.p1) * (1 - a / len) ** 2, top >= 18 ? 1 : 3, top >= 18 ? fade : a < 2 ? 15 : Math.max(2, Math.round(15 * (1 - a / len)))); // triangeln är svag på SID: starka pukor blir fyrkant
+    else row = tone(k.p0, 1, fade);
+    return { bass: false, row };
   }
 }

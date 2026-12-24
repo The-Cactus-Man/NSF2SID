@@ -1,16 +1,18 @@
-// node tools/vice.js <inspelning.wav> <filindex> <låt> <sid 0..100>: ljud inspelat i VICE (vsid, stereo) mot spelarens.
-import { readFileSync, readdirSync } from 'node:fs';
+// node tools/vice.js <inspelning.wav> <del av filnamn> <låt> <sid 0..100>: ljud inspelat i VICE (vsid, stereo) mot spelarens.
+import { readFileSync } from 'node:fs';
+import { findFile } from './files.js';
 import { parseNsf } from '../src/nsf.js';
 import { Engine } from '../src/engine.js';
 import { bands, corr } from './compare.js';
-const [wav, ...rest] = process.argv.slice(2), [fi, song, amt] = rest.map(Number), b = readFileSync(wav), n = (b.length - 44) >> 2;
+const [wav, ...rest] = process.argv.slice(2), fi = rest[0], [song, amt] = rest.slice(1).map(Number), b = readFileSync(wav), n = (b.length - 44) >> 2;
 const V = [0, 1].map(c => Float32Array.from({ length: n }, (_, i) => b.readInt16LE(44 + i * 4 + c * 2) / 32768));
-const nsf = parseNsf(readFileSync('NSF/' + readdirSync('NSF').filter(f => /\.nsf$/i.test(f))[fi])), e = new Engine(nsf, song - 1, { fx: { amount: amt / 100, bass: true, lead: true, pwm: true, drums: true } }), A = [[], []];
+const nsf = parseNsf(readFileSync(findFile(fi))), e = new Engine(nsf, song - 1, { fx: { amount: amt / 100, bass: true, lead: true, pwm: true, drums: true } }), A = [[], []];
 for (let i = 0; i < 1000; i++) e.frame().sid.forEach((a, c) => { for (const x of a) A[c].push(x); });
 const FLOOR = -25; // dB: under detta mäts bara VICE brusgolv
 const H = 240, env = a => { const r = []; for (let o = 0; o + H <= a.length; o += H) { let s = 0; for (let i = 0; i < H; i++) s += a[o + i] ** 2; r.push(Math.sqrt(s / H)); } return r; };
 const ea = env(A[0]).slice(0, 2400), ev = env(V[0]); let best = -2, lag = 0; // VICE behöver tid för att starta: leta upp början
 for (let l = 0; l < 60; l++) { const c = corr(ea.slice(40), ev.slice(l + 40, l + 2400)); if (c > best) { best = c; lag = l; } }
+if (process.env.START) lag = Math.round(process.env.START * 48000 / H); // START=0.03: lås början när låten är så upprepad att sökningen tar fel
 let fine = lag * H, bf = -2;
 for (let d = -H; d <= H; d += 24) { const x = [], y = []; for (let o = 48000; o < 300000; o += 9973) { x.push(...bands(A[0], o)); y.push(...bands(V[0], o + lag * H + d)); } const c = corr(x, y); if (c > bf) { bf = c; fine = lag * H + d; } }
 for (let k = 0; k < 2; k++) for (const v of [0, 1]) {

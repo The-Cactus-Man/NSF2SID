@@ -10,7 +10,7 @@
 // $80+n + adress = spela n händelser från en tidigare plats, 0 = börja om från loopen.
 // Händelse: antal bildrutor, lvl | aux<<4 | on<<6, frekvens lo, hi.
 import { assemble } from './asm6502.js';
-import { PW, NOISE_PW, LFO_STEP, MAX_WAIT, MID, PARK } from './translator.js';
+import { PW, NOISE_PW, NOISE_WAVE, BASS_PW, LFO_STEP, MAX_WAIT, MID, PARK } from './translator.js';
 
 export const ORG = 0x0801, SLOT = 6400, GAP = 400, SINGLES = 5600;
 const lo = a => a.map(x => x & 255).join(','), hi = a => a.map(x => x >> 8).join(',');
@@ -353,13 +353,14 @@ fltok: sta cut,x
  sta pa
  lda #>SID1+14
  sta pa+1
- lda #${fx.bass ? 0x40 : 0x10}
+ ldy cau+2
+ lda bwave,y
  sta wave
  lda offl
  sta spl
  lda offh
  clc
- adc #8
+ adc bpwh,y      ; låga byten i BASS_PW är 0
  sta sph
  ldx #2
  jsr single
@@ -850,6 +851,8 @@ sgon: ldy #0
  sta (pa),y
  lda wave
  sta swave,x
+ lda con,x
+ bne sgup
  lda level,x
  beq sgup
  clc
@@ -889,7 +892,9 @@ vlo: .byte <SID1,<SID1+7,<SID2,<SID2+7
 vhi: .byte >SID1,>SID1+7,>SID2,>SID2+7
 sgstep: .byte 1,2
 fltch: .byte 2,1
-nwave: .byte $80,$40,$40
+bwave: .byte ${fx.bass ? 0x40 : 0x10},$40
+bpwh: .byte ${hi(BASS_PW)}
+nwave: .byte ${NOISE_WAVE.join(',')}
 npwl: .byte ${lo(NOISE_PW)}
 npwh: .byte ${hi(NOISE_PW)}
 pwl: .byte ${lo(PW)}

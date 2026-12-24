@@ -43,15 +43,17 @@ Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var
 
 - `node tools/scan.js` visar vad varje låt använder
 - `node tools/test.js Mega 3 Robocop 5` mäter SID mot NES per kanal
-- `node tools/soak.js 0 2 60` kör alla låtar i fil 0 med två SID och 60 % SID-känsla
-- `node tools/verify.js 0 14 60` jämför exporterad låt 14 i fil 0 med spelarens ljud
-- `node tools/vice.js inspelning.wav 0 14 60` jämför en stereoinspelning från VICE (`vsid`) med spelarens ljud
-- `node tools/checkpack.js 1 60 0 1` kontrollerar varje bildruta i exporten av fil 1
+- `node tools/soak.js "Mega Man 2" 2 60` kör alla låtar med två SID och 60 % SID-känsla
+- `node tools/verify.js "Mega Man 2" 14 60` jämför exporterad låt 14 med spelarens ljud
+- `node tools/vice.js inspelning.wav "Mega Man 2" 14 60` jämför en stereoinspelning från VICE (`vsid`) med spelarens ljud
+- `node tools/checkpack.js Robocop 60 0 1` kontrollerar varje bildruta i exporten
 - `node tools/render.js "NSF/fil.nsf" 3 60 out 60` skriver WAV-filer till `out/` (sista talet är SID-känslan)
 
 ## Saknas
 
-- Samplingar (DPCM) hörs bara i NES-läget, extraljudchip (VRC6 m.fl.) inte alls
+- Samplingar (DPCM) spelas inte upp på SID utan ersätts: bassamplingar blir en basröst, trummor blir SID-trummor (`src/dpcm.js`). Tal och röster blir därför trummor. Triangeln flyttar eller tystnar när en sampelbas spelar.
+- Extraljudchip (VRC6 m.fl.) hörs inte alls
+- NSF som laddas under $8000 stöds inte
 - NES "metalliska" brus efterliknas med en smal pulsvåg
 - Synk och ringmodulering: alla sex rösterna är upptagna
 - SID-emulatorn är egen, med ett förenklat 8580-filter. Jämförd med VICE 3.10 (reSID) 2026-12-24: klangkorrelation 0,96-0,997

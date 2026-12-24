@@ -1,8 +1,9 @@
-// node tools/soak.js <filindex> <chip> [sid 0..100]: kör alla låtar 10 s genom hela kedjan, letar fel och klippning.
-import { readFileSync, readdirSync } from 'node:fs';
+// node tools/soak.js <del av filnamn> <chip> [sid 0..100]: kör alla låtar 10 s genom hela kedjan, letar fel och klippning.
+import { readFileSync } from 'node:fs';
+import { findFile } from './files.js';
 import { parseNsf } from '../src/nsf.js';
 import { Engine } from '../src/engine.js';
-const [fi, chips, amt = 0] = process.argv.slice(2).map(Number), f = readdirSync('NSF').filter(f => /\.nsf$/i.test(f))[fi], nsf = parseNsf(readFileSync('NSF/' + f));
+const f = findFile(process.argv[2]), [chips, amt = 0] = process.argv.slice(3).map(Number), nsf = parseNsf(readFileSync(f));
 let peak = 0, peakNes = 0, fail = 0;
 for (let s = 0; s < nsf.songs; s++) {
   try {
@@ -14,4 +15,4 @@ for (let s = 0; s < nsf.songs; s++) {
     }
   } catch (err) { fail++; console.log('låt', s + 1, err.message); }
 }
-console.log(f.slice(0, 12), chips, 'SID |', nsf.songs, 'låtar, fel:', fail, '| topp SID', peak.toFixed(2), 'NES', peakNes.toFixed(2));
+console.log(nsf.title, chips, 'SID |', nsf.songs, 'låtar, fel:', fail, '| topp SID', peak.toFixed(2), 'NES', peakNes.toFixed(2));

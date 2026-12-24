@@ -6,7 +6,7 @@ export const NES_CLOCK = 1789773;
 const LENGTHS = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30];
 const DUTY = [[0, 1, 0, 0, 0, 0, 0, 0], [0, 1, 1, 0, 0, 0, 0, 0], [0, 1, 1, 1, 1, 0, 0, 0], [1, 0, 0, 1, 1, 1, 1, 1]];
 export const NOISE_PERIOD = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068];
-const DMC_PERIOD = [428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54];
+export const DMC_PERIOD = [428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54];
 const DECIM = 8;
 
 class Envelope {
@@ -34,7 +34,7 @@ export class Apu {
     this.p = [new Pulse(1), new Pulse(0)];
     this.tri = { ctl: 0, t: 0, cnt: 0, seq: 0, len: 0, lin: 0, reload: 0, on: 0 };
     this.noi = { env: new Envelope(), reg: 0, cnt: 0, lfsr: 1, len: 0, on: 0 };
-    this.dmc = { reg: 0, dac: 0, addr: 0, len: 0, cur: 0, left: 0, buf: 0, bits: 0, cnt: 428, silent: 1, used: false };
+    this.dmc = { reg: 0, dac: 0, addr: 0, len: 0, cur: 0, left: 0, buf: 0, bits: 0, cnt: 428, silent: 1, used: false, hit: null, part: 0 };
     this.fcnt = 0; this.fstep = 0; this.mode5 = 0; this.even = 0;
     this.mute = [0, 0, 0, 0, 0];
     this.rs = new Resampler(NES_CLOCK / DECIM, outRate); this.hp = new HighPass(37, NES_CLOCK / DECIM);
@@ -68,11 +68,12 @@ export class Apu {
         for (let i = 0; i < 2; i++) { this.p[i].on = v >> i & 1; if (!this.p[i].on) this.p[i].len = 0; }
         t.on = v >> 2 & 1; if (!t.on) t.len = 0;
         n.on = v >> 3 & 1; if (!n.on) n.len = 0;
-        if (v & 16) { if (!d.left) { d.cur = d.addr; d.left = d.len; d.used = true; } } else d.left = 0;
+        if (v & 16) { if (!d.left) { d.cur = d.addr; d.left = d.len; d.used = true; d.hit = { addr: d.addr, len: d.len, bytes: this.sample(d.addr, d.len) }; } } else d.left = 0;
         break;
       case 0x17: this.mode5 = v >> 7; this.fcnt = 0; this.fstep = 0; if (this.mode5) { this.quarter(); this.half(); } break;
     }
   }
+  sample(addr, len) { const b = new Uint8Array(len); for (let i = 0, a = addr; i < len; i++, a = a === 0xffff ? 0x8000 : a + 1) b[i] = this.readMem(a); return b; }
   status() {
     return (this.p[0].len ? 1 : 0) | (this.p[1].len ? 2 : 0) | (this.tri.len ? 4 : 0) | (this.noi.len ? 8 : 0) | (this.dmc.left ? 16 : 0);
   }
@@ -105,8 +106,13 @@ export class Apu {
   }
   run(cycles) {
     if (this.quiet) { // bara tillståndet, inget ljud (för export)
+      const d = this.dmc;
+      if (d.left) { // byte som hunnit spelas
+        d.part += cycles; const per = 8 * DMC_PERIOD[d.reg & 15], k = Math.floor(d.part / per); d.part -= k * per;
+        d.left = d.left > k ? d.left - k : d.reg & 0x40 ? d.len - (k - d.left) % d.len : 0;
+      }
       while (cycles > 0) { const n = Math.min(cycles, 7457 - this.fcnt); cycles -= n; if ((this.fcnt += n) >= 7457) { this.fcnt = 0; this.frameTick(); } }
-      this.dmc.left = 0; return;
+ return;
     }
     const [a, b] = this.p, t = this.tri, n = this.noi, m = this.mute;
     for (let c = 0; c < cycles; c++) {
@@ -130,12 +136,12 @@ export class Apu {
     }
   }
   snapshot() {
-    const [a, b] = this.p, t = this.tri, n = this.noi;
+    const [a, b] = this.p, t = this.tri, n = this.noi, d = this.dmc, hit = d.hit; d.hit = null;
     return {
       p: [a, b].map(q => ({ t: q.t, vol: q.level, duty: q.env.reg >> 6 })),
       tri: { t: t.t, on: !!(t.len && t.lin && t.t >= 2) },
       noi: { per: n.reg & 15, short: n.reg >> 7, vol: n.len ? n.env.vol : 0 },
-      dmc: !!this.dmc.left,
+      dmc: { on: !!d.left, rate: d.reg & 15, hit, addr: d.addr, len: d.len },
     };
   }
 }

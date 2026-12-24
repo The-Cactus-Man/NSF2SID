@@ -11,7 +11,7 @@ const server = createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (path === '/api/list') {
-      const files = (await readdir(join(root, 'NSF')).catch(() => [])).filter(f => /\.nsf$/i.test(f));
+      const files = (await readdir(join(root, 'NSF'), { recursive: true }).catch(() => [])).map(f => f.replaceAll('\\', '/')).filter(f => /\.nsf$/i.test(f)).sort((a, b) => a.localeCompare(b, 'sv'));
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(files));
     }
     const file = join(root, path === '/' ? 'web/index.html' : path);

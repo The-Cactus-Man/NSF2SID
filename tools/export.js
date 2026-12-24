@@ -2,20 +2,21 @@
 // Skriver .sid (PSID v3, två SID) och .prg. Får inte allt plats delas det på flera filer.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { findFile } from './files.js';
 import { parseNsf } from '../src/nsf.js';
 import { buildImage, capture, toSid, toPrg } from '../src/export.js';
 
 const a = process.argv.slice(2);
 const opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a.splice(i, 2)[1]; };
 const amount = +opt('sid', 0) / 100, no = opt('utan', '').split(','), sid2 = parseInt(opt('sid2', 'd420'), 16), out = opt('ut', 'out');
-const [file, list = 'alla'] = a, nsf = parseNsf(readFileSync(file));
+const [file, list = 'alla'] = a, nsf = parseNsf(readFileSync(findFile(file)));
 mkdirSync(out, { recursive: true });
 const fx = { amount, bass: !no.includes('bas'), lead: !no.includes('lead'), pwm: !no.includes('pwm'), drums: !no.includes('trummor') };
 let songs = list === 'alla' ? Array.from({ length: nsf.songs }, (_, i) => i)
   : list.split(',').flatMap(x => { const [p, q = p] = x.split('-').map(Number); return Array.from({ length: q - p + 1 }, (_, i) => p + i - 1); });
 songs = songs.filter(s => s >= 0 && s < nsf.songs);
 const caps = new Map(songs.map(s => [s, capture(nsf, s, fx)]));
-const name = basename(file).split(/[[(]/)[0].trim() + (amount ? ' SID' + Math.round(amount * 100) : ' NES');
+const name = basename(findFile(file)).replace(/\.nsf$/i, '').split(/[[(]/)[0].trim() + (amount ? ' SID' + Math.round(amount * 100) : ' NES');
 const build = l => buildImage(nsf, l, { fx, sid2, captures: l.map(s => caps.get(s)) });
 for (let part = 1; songs.length; part++) {
   const all = songs.length;

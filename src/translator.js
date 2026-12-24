@@ -18,7 +18,7 @@ import { NOISE_F, noiseLevel, pulseFreq, triFreq, pulseLevel, buildFx } from './
 
 export const MID = ZERO << 12, PARK = MID / 0x8000; // tysta punkten, och cykler dit från noll med frekvens $8000
 const FULL = 0x1000000;
-export const PW = [0x200, 0x400, 0x800, 0xc00], NOISE_PW = [0x800, 0x800, 0x200], LFO_STEP = [0x01b0, 0x0140];
+export const PW = [0x200, 0x400, 0x800, 0xc00], NOISE_PW = [0x800, 0x800, 0x200, 0], NOISE_WAVE = [0x80, 0x40, 0x40, 0x10], BASS_PW = [0x800, 0x400], LFO_STEP = [0x01b0, 0x0140];
 export const MAX_WAIT = 8000;
 const PULSE = 0x40, SAW = 0x20, TRI = 0x10, NOISE = 0x80, GATE = 1, TEST = 8;
 
@@ -70,11 +70,11 @@ class PairedPulse {
 
 class SingleVoice { // en röst: höjning = ny attack, med kort topp
   constructor(v) { this.v = v; this.level = 0; this.wave = 0; }
-  play(T, wave, f, pw, level, step = 1) {
+  play(T, wave, f, pw, level, step = 1, on = 0) {
     const v = this.v;
     if (!level) { if (this.level) { v.sr(T, 0); v.ctl(T, this.wave); } this.level = 0; return; }
     v.freq(T, f); if (pw >= 0) v.pw(T, pw);
-    const up = level >= this.level + step || !this.level;
+    const up = on || level >= this.level + step || !this.level;
     if (up) { v.ctl(T, wave); v.sr(T, level); v.ctl(T + 12, wave | GATE); this.level = level; }
     else { v.ctl(T, wave | GATE); if (level < this.level) { v.sr(T, level); this.level = level; } }
     this.wave = wave;
@@ -113,8 +113,8 @@ export class Translator {
     }
     for (let i = 0; i < 2; i++) this.pulse[i].frame(T, cur[i], next[i], PW[cur[i].aux] + off[i] & 0xfff);
     const b = cur[2], n = cur[3];
-    this.tri.play(T, fx.bass ? PULSE : TRI, b.f, 0x800 + off[0], b.lvl);
-    this.noi.play(T, n.aux ? PULSE : NOISE, n.f, NOISE_PW[n.aux], n.lvl, 2);
+    this.tri.play(T, b.aux || fx.bass ? PULSE : TRI, b.f, BASS_PW[b.aux] + off[0], b.lvl, 1, b.on);
+    this.noi.play(T, NOISE_WAVE[n.aux], n.f, NOISE_PW[n.aux], n.lvl, 2, n.on);
   }
   single(T, s) { // jämförelseläge med en SID, utan effekter
     this.global(T, 0, 0x18, 15);

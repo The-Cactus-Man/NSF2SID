@@ -5,7 +5,8 @@ import { parseNsf } from '../src/nsf.js';
 import { Engine } from '../src/engine.js';
 const f = findFile(process.argv[2]), [chips, amt = 0] = process.argv.slice(3).map(Number), nsf = parseNsf(readFileSync(f));
 let peak = 0, peakNes = 0, fail = 0;
-for (let s = 0; s < nsf.songs; s++) {
+const [sp = 0, sn = 1] = process.argv.slice(5).map(Number); // del, delar
+for (let s = sp; s < nsf.songs; s += sn) {
   try {
     const e = new Engine(nsf, s, { chips, fx: { amount: amt / 100, bass: true, lead: true, pwm: true, drums: true } });
     for (let i = 0; i < 600; i++) {

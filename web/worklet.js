@@ -2,6 +2,8 @@ import { parseNsf } from '../src/nsf.js';
 import { Engine } from '../src/engine.js';
 
 const AHEAD = 4; // bildrutor i förväg, så att ljudtråden aldrig svälter
+// Mjuk gräns för starka samplingar
+const soft = x => { const m = Math.abs(x); return m < .8 ? x : Math.sign(x) * (.8 + .2 * Math.tanh((m - .8) / .2)); };
 class Player extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -35,9 +37,10 @@ class Player extends AudioWorkletProcessor {
       if (this.pos < n) {
         this.g += (goal - this.g) * .01;
         let l, r;
-        if (o.src === 'nes') { const x = f.nes[this.pos] * 1.9, m = Math.abs(x); l = r = m < .8 ? x : Math.sign(x) * (.8 + .2 * Math.tanh((m - .8) / .2)); } // starka samplingar: mjuk gräns
+        if (o.src === 'nes') l = r = f.nes[this.pos] * 1.9;
         else if (b) { const w = o.width / 2, x = a[this.pos] * 3.8, y = b[this.pos] * 3.8; l = x * (.5 + w) + y * (.5 - w); r = x * (.5 - w) + y * (.5 + w); l *= 1.6; r *= 1.6; }
         else l = r = a[this.pos] * 3.8;
+      l = soft(l); r = soft(r);
         L[i] = l * this.g; R[i] = r * this.g;
       }
       if (++this.pos >= n) { this.q.shift(); this.pos = 0; if ((this.k = (this.k | 0) + 1) & 1) this.port.postMessage({ state: { p: f.state.p, tri: f.state.tri, noi: f.state.noi, dmc: f.state.dmc.on, kind: f.state.kind } }); }

@@ -36,7 +36,7 @@ Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var
 - PSID v3, PAL, två 6581 på `$D400` och `$D420`. `--sid2` ändrar adressen på det andra chippet.
 - Ryms inte alla låtar i minnet delas de på flera filer.
 - Formatet säger inget om stereo; det avgör spelaren. För mono i VICE: `vsid -soundoutput 1 fil.sid`
-- C64 Ultimate / Ultimate 64: knappen `.cfg` sparar en inställningsfil (två 6581, mono, PAL, 1 MHz). Lägg den bredvid `.prg`-filen med samma namn, så läses den in automatiskt. Innehållet ligger i `src/u64cfg.js` och är taget ur firmwarens källkod.
+- C64 Ultimate / Ultimate 64: knappen `.cfg` sparar en inställningsfil (två 6581, mono, PAL, 1 MHz). Lägg den bredvid `.prg`-filen med samma namn, så läses den in automatiskt. Innehållet ligger i `src/u64cfg.js` och är taget ur firmwarens källkod. En `.prg` från spelaren är provad på en C64 Ultimate (december 2026) och fungerar.
 - `.prg` startas med RUN. Skärmen släcks (för tidtagningens skull), mellanslag byter låt.
 - Ändras logiken i `translator.js` måste `player6502.js` ändras likadant.
 

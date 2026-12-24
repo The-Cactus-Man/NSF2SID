@@ -98,7 +98,7 @@ function show(s) {
   CH[4].txt.textContent = s.kind || (s.dmc ? 'på' : '---'); CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
   CH[3].txt.textContent = s.noi.vol ? 'N' + s.noi.per : '---'; CH[3].bar.style.width = s.noi.vol / 15 * 100 + '%';
 }
-async function setPlay(p) { playing = p; $('play').textContent = p ? 'Paus' : 'Spela'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing: p } }); }
+async function setPlay(p) { playing = p; $('play').textContent = p ? 'Paus' : 'Spela'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing } }); }
 function pick(n, start = true) {
   if (!nsf) return; song = (n + nsf.songs) % nsf.songs; frames = 0; $('time').textContent = '0:00'; $('err').textContent = '';
   [...$('songs').children].forEach((b, i) => b.setAttribute('aria-pressed', i === song));

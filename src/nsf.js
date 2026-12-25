@@ -7,7 +7,7 @@ const RET = 0x5ff0; // påhittad returadress: när PC hamnar här har rutinen k�
 
 export function parseNsf(buf) {
   const d = new Uint8Array(buf);
-  if (d.length < 129 || String.fromCharCode(...d.subarray(0, 4)) !== 'NESM' || d[4] !== 0x1a) throw new Error('Inte en NSF-fil');
+  if (d.length < 129 || String.fromCharCode(...d.subarray(0, 4)) !== 'NESM' || d[4] !== 0x1a) throw new Error('Not an NSF file');
   const str = o => { let s = ''; for (let i = o; i < o + 32 && d[i]; i++) s += String.fromCharCode(d[i]); return s; };
   const w = o => d[o] | d[o + 1] << 8;
   return {
@@ -27,7 +27,7 @@ export class NsfMachine {
     this.nsf = nsf;
     const ram = this.ram = new Uint8Array(0x800), wram = new Uint8Array(0x2000);
     const banked = nsf.banks.some(x => x), pad = banked ? nsf.load & 0xfff : nsf.load - 0x8000;
-    if (pad < 0) throw new Error('NSF som laddas under $8000 stöds inte');
+    if (pad < 0) throw new Error('NSF files that load below $8000 are not supported');
     const size = Math.max(0x8000, Math.ceil((pad + nsf.data.length) / 4096) * 4096);
     const rom = new Uint8Array(size); rom.set(nsf.data, pad);
     const bank = banked ? [...nsf.banks] : [0, 1, 2, 3, 4, 5, 6, 7];

@@ -1,62 +1,72 @@
 # NSF2SID
 
-Spelar NES-musik (.nsf) genom två emulerade SID-chip och exporterar den till C64 (.sid och .prg).
+Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports the songs to the Commodore 64 as `.prg` and `.sid`.
 
-Starta: dubbelklicka på `start.bat`. Spelaren öppnas på http://localhost:6581/. Kräver bara Node. Lägg fler filer i `NSF/`.
+- Live player: switch between two SIDs, one SID and the original NES sound while the song plays
+- Two 6581 chips, so the pulse channels can change volume without clicks and the drums get their own chip
+- Real NES samples (DPCM), played as 4-bit samples through the SID volume register
+- "SID flavour": filter sweeps, moving pulse width and punchier drums, from none at all to full
+- Export that runs on a C64 with two SIDs, tested in VICE and on a C64 Ultimate
 
-## Så hänger det ihop
+**No music is included.** You need your own `.nsf` files.
 
-| Fil | Uppgift |
+## Getting started
+
+1. Install [Node.js](https://nodejs.org), version 20 or newer (developed and tested with version 24).
+2. Download this project (**Code → Download ZIP**) and unpack it.
+3. Start the player:
+   - **Windows:** double-click `start.bat`
+   - **Mac/Linux:** run `sh start.sh` in the folder (not tested yet)
+4. The player opens at http://localhost:6581/. Click **Open files** or **Open folder** and choose your `.nsf` files, or drop them on the page.
+
+There is nothing else to install; the project has no dependencies. Your files are never uploaded anywhere: the server only runs on your own computer.
+
+Opened files are forgotten when you reload the page. To have them in the list every time, put them in the `NSF` folder (subfolders work too).
+
+To quit, close the black window or press Ctrl+C in it. Closing the browser tab is not enough.
+
+## Playing on a C64
+
+Choose a song and click `.prg` or `.sid` next to **Save song**. The files need **PAL**, **two SIDs of type 6581** and the second SID at **`$D420`**. Start a `.prg` with `RUN`. The screen goes blank while the music plays (the timing needs it), and that is normal.
+
+**VICE (x64sc):** in the SID settings, choose 6581, one extra SID and the address `$D420`. Choose mono in the sound settings; in stereo each chip gets its own speaker.
+
+**C64 Ultimate / Ultimate 64:** also click `.cfg` and put that file in the same folder as the `.prg`, with the same name. It is loaded automatically when you start the program and sets up both SIDs, mono, PAL and 1 MHz. The settings remain after the song, until you change them or restart without saving them. It also unmaps any real SID chips in the sockets.
+
+If the drums are missing, the second SID is probably not at `$D420`. If the samples are almost silent, the chip is probably set to 8580.
+
+### From the command line
+
+```
+node tools/export.js "NSF/file.nsf" [songs] [--sid 60] [--without bass,lead,pwm,drums,samples] [--sid2 d420] [--out folder]
+```
+
+This writes both `.sid` and `.prg`. `songs` is for example `1-5,8`; leave it out for all of them. `--sid` is the SID flavour in percent. Songs that do not fit in memory together are split into several files. In a file with several songs, the space bar changes song.
+
+## Limitations
+
+- Expansion chips (VRC6, VRC7, FDS, MMC5, N163, Sunsoft 5B) are not heard
+- NSF files that load below `$8000` are not supported
+- Sound that a game writes directly to `$4011` is only heard in NES mode
+- In songs with samples, pulse 2 does not go through the filter
+- The "metallic" NES noise is imitated with a narrow pulse wave
+- The SID emulator is made for this project and has a simplified 6581 filter, so VICE and real hardware can sound slightly different
+
+## How it works
+
+| File | Purpose |
 |---|---|
-| `src/cpu6502.js`, `src/nsf.js` | Kör musikkoden ur NSF-filen |
-| `src/apu.js` | NES-ljudchip: referensljud och tillstånd per bildruta |
-| `src/arranger.js` | Balans, trummor och anslag; effekttabeller för SID-känsla |
-| `src/translator.js` | Gör tidsatta SID-skrivningar (JavaScript) |
-| `src/player6502.js`, `src/asm6502.js` | Samma sak som C64-rutin, och assemblern som bygger den |
-| `src/export.js` | Hittar loopen, packar och skriver .sid/.prg |
-| `src/sid.js` | SID-emulator (6581) |
-| `src/engine.js` | Binder ihop delarna |
-| `web/`, `server.js` | Spelaren |
+| `src/cpu6502.js`, `src/nsf.js` | Run the music code in the NSF file |
+| `src/apu.js` | NES sound chip: reference sound and the state of every frame |
+| `src/arranger.js` | Balance, drums and attacks; effect tables for the SID flavour |
+| `src/dpcm.js` | Converts samples |
+| `src/translator.js` | Makes timed SID writes |
+| `src/player6502.js`, `src/asm6502.js` | The same logic as a C64 routine, and the assembler that builds it |
+| `src/export.js` | Finds the loop, packs the song and writes `.sid`/`.prg` |
+| `src/sid.js` | SID emulator (6581) |
+| `src/engine.js` | Ties the parts together |
+| `web/`, `server.js` | The player |
 
-SID x2: chip 1 har puls 1 (två röster) och triangel, chip 2 har puls 2 (två röster) och brus. Varför pulserna får två röster var står överst i `translator.js`.
-SID x1: puls 1, puls 2 och en röst som delas av triangel och trummor.
+Chip 1 plays pulse 1 (two voices) and the triangle. Chip 2 plays pulse 2 (two voices), noise and samples. A SID voice cannot raise its volume in the middle of a note without a click, so each pulse channel switches between two voices at a moment when the waveforms match.
 
-## SID-känsla
-
-0 % är trogen NES. Över 0 % läggs effekter på, och reglaget styr hur starkt:
-Bas (pulsvåg med resonant filtersvep, 7 cent isärstämd), Filter (svep på puls 2),
-Pulsbredd (glidande) och Trummor (ton i anslaget på hårda slag).
-
-Ljudet är mono, som på NES. Reglaget Stereo i spelaren lägger chippen åt var sitt håll om man vill.
-
-## Export
-
-`node tools/export.js "NSF/fil.nsf" [låtar] [--sid 60] [--utan bas,trummor] [--sid2 d420]`
-
-- PSID v3, PAL, två 6581 på `$D400` och `$D420`. `--sid2` ändrar adressen på det andra chippet.
-- Ryms inte alla låtar i minnet delas de på flera filer.
-- Formatet säger inget om stereo; det avgör spelaren. För mono i VICE: `vsid -soundoutput 1 fil.sid`
-- C64 Ultimate / Ultimate 64: knappen `.cfg` sparar en inställningsfil (två 6581, mono, PAL, 1 MHz). Lägg den bredvid `.prg`-filen med samma namn, så läses den in automatiskt. Innehållet ligger i `src/u64cfg.js` och är taget ur firmwarens källkod. En `.prg` från spelaren är provad på en C64 Ultimate (december 2026) och fungerar.
-- `.prg` startas med RUN. Skärmen släcks (för tidtagningens skull), mellanslag byter låt.
-- Ändras logiken i `translator.js` måste `player6502.js` ändras likadant.
-
-## Verktyg
-
-- `node tools/scan.js` visar vad varje låt använder
-- `node tools/test.js Mega 3 Robocop 5` mäter SID mot NES per kanal
-- `node tools/soak.js "Mega Man 2" 2 60` kör alla låtar med två SID och 60 % SID-känsla
-- `node tools/verify.js "Mega Man 2" 14 60` jämför exporterad låt 14 med spelarens ljud
-- `node tools/vice.js inspelning.wav "Mega Man 2" 14 60` jämför en stereoinspelning från VICE (`vsid`) med spelarens ljud
-- `node tools/checkpack.js Robocop 60 0 1` kontrollerar varje bildruta i exporten
-- `node tools/render.js "NSF/fil.nsf" 3 60 out 60` skriver WAV-filer till `out/` (sista talet är SID-känslan)
-
-## Saknas
-
-- Samplingar (DPCM), även bas, spelas upp på riktigt: `$D418` på chip 2 ritar vågformen med 4 bitar (`toDigi` i `src/dpcm.js`, NMI från CIA 2 på C64). Det bygger på 6581:ans inbyggda grundnivå. På 8580 blir samplingarna nästan ohörbara. Puls 2 och bruset sjunker lite medan en sampling spelar.
-- I låtar med samplingar går puls 2 inte genom filtret: filtret på 6581 vänder signalen, och samplingarna skulle ta ut sig själva.
-- Ljud som spelet skriver direkt till `$4011` (delar av Skate or Die 2) hörs bara i NES-läget.
-- Extraljudchip (VRC6 m.fl.) hörs inte alls
-- NSF som laddas under $8000 stöds inte
-- NES "metalliska" brus efterliknas med en smal pulsvåg
-- Synk och ringmodulering: alla sex rösterna är upptagna
-- SID-emulatorn är egen, med ett förenklat 6581-filter. Jämförd med VICE 3.10 (reSID 6581) 2026-12-24: klangkorrelation 0,90-0,98. Största skillnaden är att den filtrerade basen är ljusare i VICE.
+If you change the logic in `translator.js`, make the same change in `player6502.js`. `tools/` has scripts that compare the two, and compare the SID sound with the NES. Code comments and the output of those scripts are in Swedish.

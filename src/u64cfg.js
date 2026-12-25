@@ -2,7 +2,7 @@
 // (låt.prg + låt.cfg) läser maskinen in den automatiskt när programmet startas.
 // Sektioner, namn och värden är tagna ur firmwarens källkod (u64_config.cc) och måste stämma
 // tecken för tecken, även mellanslaget i " 1" och " 0 dB".
-export const U64_CFG = `# NSF2SID: tva 6581 pa $D400 och $D420, mono, PAL, 1 MHz
+export const U64_CFG = `# NSF2SID: two 6581 at $D400 and $D420, mono, PAL, 1 MHz
 [U64 Specific Settings]
 System Mode=PAL
 Turbo Control=Off

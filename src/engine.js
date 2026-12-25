@@ -32,7 +32,7 @@ export class Engine {
     if (this.log) for (const w of writes) this.log({ ...w });
     let t = this.T;
     for (const w of writes) {
-      if (w.t > end) throw new Error('SID-skrivning utanför bildrutan');
+      if (w.t > end) throw new Error('SID write outside the frame');
       if (w.t > t) { for (const s of this.sid) s.run(w.t - t); t = w.t; }
       this.sid[w.chip].write(w.reg, w.v);
     }

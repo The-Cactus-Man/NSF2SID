@@ -10,16 +10,17 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const server = createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (path === '/') { res.writeHead(302, { location: '/web/' }); return res.end(); }
     if (path === '/api/list') {
       const files = (await readdir(join(root, 'NSF'), { recursive: true }).catch(() => [])).map(f => f.replaceAll('\\', '/')).filter(f => /\.nsf$/i.test(f)).sort((a, b) => a.localeCompare(b, 'sv'));
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(files));
     }
-    const file = join(root, path === '/' ? 'web/index.html' : path);
+    const file = join(root, path === '/web/' ? 'web/index.html' : path);
     if (!['web', 'src', 'NSF'].some(d => file.startsWith(join(root, d) + sep))) throw 0;
     const data = await readFile(file);
     res.writeHead(200, { 'content-type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' }); res.end(data);
-  } catch { res.writeHead(404); res.end('Finns inte'); }
+  } catch { res.writeHead(404); res.end('Not found'); }
 });
-const url = `http://localhost:${port}/`, open = () => process.argv.includes('--open') && exec(`start "" "${url}"`);
-server.on('error', e => { if (e.code === 'EADDRINUSE') { console.log(`Port ${port} används redan, spelaren är nog igång: ${url}`); open(); } else throw e; });
-server.listen(port, '127.0.0.1', () => { console.log(`NSF2SID: ${url}  (stäng fönstret för att avsluta)`); open(); });
+const url = `http://localhost:${port}/`, open = () => process.argv.includes('--open') && exec(process.platform === 'win32' ? `start "" "${url}"` : `${process.platform === 'darwin' ? 'open' : 'xdg-open'} "${url}"`, () => {});
+server.on('error', e => { if (e.code === 'EADDRINUSE') { console.log(`Port ${port} is already in use, the player is probably running: ${url}`); open(); } else throw e; });
+server.listen(port, '127.0.0.1', () => { console.log(`NSF2SID: ${url}  (close this window or press Ctrl+C to quit)`); open(); });

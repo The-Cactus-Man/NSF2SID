@@ -13,7 +13,7 @@ export function assemble(src, org) {
       let sum = 0;
       for (const [, sg, t] of e.matchAll(/([+-]?)\s*([$%\w.]+)/g)) {
         let v = t[0] === '$' ? parseInt(t.slice(1), 16) : t[0] === '%' ? parseInt(t.slice(1), 2) : /^\d/.test(t) ? +t : sym[t];
-        if (v === undefined) { if (pass) throw new Error('Okänt namn: ' + t); v = 0xffff; }
+        if (v === undefined) { if (pass) throw new Error('Unknown name: ' + t); v = 0xffff; }
         sum += sg === '-' ? -v : v;
       }
       return sum;
@@ -23,21 +23,21 @@ export function assemble(src, org) {
       let s = raw.replace(/;.*/, '').trim(); if (!s) return;
       try {
         let m = s.match(/^(\w+)\s*=\s*(.+)$/); if (m) { sym[m[1]] = val(m[2]); return; }
-        m = s.match(/^(\w+):\s*(.*)$/); if (m) { if (!pass && m[1] in sym) throw new Error('dubblett'); sym[m[1]] = pc; s = m[2]; if (!s) return; }
+        m = s.match(/^(\w+):\s*(.*)$/); if (m) { if (!pass && m[1] in sym) throw new Error('duplicate'); sym[m[1]] = pc; s = m[2]; if (!s) return; }
         const [, op0, a0] = s.match(/^(\.?\w+)\s*(.*)$/), op = op0.toUpperCase(), a = a0.trim();
         if (op === '.BYTE') return a.split(',').forEach(x => emit(val(x)));
         if (op === '.WORD') return a.split(',').forEach(x => { const v = val(x); emit(v, v >> 8); });
         const has = k => OP[op + ' ' + k] !== undefined, one = (k, v) => emit(OP[op + ' ' + k], v), two = (k, v) => emit(OP[op + ' ' + k], v, v >> 8);
-        if (!a) { if (has('IMP')) return emit(OP[op + ' IMP']); if (has('ACC')) return emit(OP[op + ' ACC']); throw new Error('operand saknas'); }
+        if (!a) { if (has('IMP')) return emit(OP[op + ' IMP']); if (has('ACC')) return emit(OP[op + ' ACC']); throw new Error('missing operand'); }
         if (a[0] === '#') return one('IMM', val(a.slice(1)));
-        if (has('REL')) { const d = val(a) - pc - 2; if (pass && (d < -128 || d > 127)) throw new Error('för långt hopp ' + d); return one('REL', d); }
+        if (has('REL')) { const d = val(a) - pc - 2; if (pass && (d < -128 || d > 127)) throw new Error('branch too far ' + d); return one('REL', d); }
         if ((m = a.match(/^\((.+)\),y$/i))) return one('IZY', val(m[1]));
         m = a.match(/^(.+),([xy])$/i);
         const v = val(m ? m[1] : a), k = m ? m[2].toUpperCase() : '';
         if (v >= 0 && v < 256 && has('ZP' + k)) return one('ZP' + k, v);
-        if (!has(k ? 'AB' + k : 'ABS')) throw new Error('adressering saknas');
+        if (!has(k ? 'AB' + k : 'ABS')) throw new Error('unknown addressing mode');
         two(k ? 'AB' + k : 'ABS', v);
-      } catch (e) { throw new Error(`asm rad ${ln + 1}: ${raw.trim()}: ${e.message}`); }
+      } catch (e) { throw new Error(`asm line ${ln + 1}: ${raw.trim()}: ${e.message}`); }
     });
   }
   return { code: Uint8Array.from(out), sym };

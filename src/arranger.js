@@ -98,7 +98,7 @@ export class Arranger {
       this.digi = this.digiAt.get(key); this.pos = 0; on = 1;
     }
     if (this.digi < 0) return rest;
-    const g = this.digis[this.digi]; this.kind = 'sampling';
+    const g = this.digis[this.digi]; this.kind = 'sample';
     if (this.pos >= g.n) { if (d.on && d.loop) { this.pos = 0; on = 1; } else { this.digi = -1; this.kind = ''; return rest; } }
     else if (!on && !d.on && g.n - this.pos > 2 * this.frameSecs * SID_CLOCK / digiPeriod(d.rate)) { this.digi = -1; this.kind = ''; return rest; } // avbruten av spelet
     this.pos += this.frameSecs * SID_CLOCK / digiPeriod(d.rate);
@@ -113,20 +113,20 @@ export class Arranger {
     } else this.age++;
     const k = this.smp; this.kind = ''; if (!k) return null;
     const q = this.pos / k.n * 4; this.pos += bitRate(d.rate) * this.frameSecs; // var i ljudet är vi? (fjärdedelar)
-    if (k.kind === 'bas') {
+    if (k.kind === 'bass') {
       if (!d.on) { this.smp = null; return null; }
       const x = Math.min(3, Math.max(0, q % 4 - 0.5)), i = Math.floor(x), e = k.e[i] + (k.e[Math.min(3, i + 1)] - k.e[i]) * (x - i);
-      this.kind = 'bas'; return { bass: true, row: { f: sidFreq(bitRate(d.rate) / k.lag), lvl: Math.max(1, Math.min(15, Math.round(e * SMP_G))), aux: 1, on: d.hit ? 1 : 0 } };
+      this.kind = 'bass'; return { bass: true, row: { f: sidFreq(bitRate(d.rate) / k.lag), lvl: Math.max(1, Math.min(15, Math.round(e * SMP_G))), aux: 1, on: d.hit ? 1 : 0 } };
     }
-    const a = this.age, len = Math.max(k.kind === 'kagge' ? 4 : k.kind === 'hög' ? 3 : 6, Math.min(20, Math.round(k.secs / this.frameSecs)));
+    const a = this.age, len = Math.max(k.kind === 'kick' ? 4 : k.kind === 'high' ? 3 : 6, Math.min(20, Math.round(k.secs / this.frameSecs)));
     if (a >= len) { this.smp = null; return null; }
     this.kind = k.kind;
     const top = Math.max(...k.e), loud = Math.min(15, Math.max(6, Math.round(top * SMP_G * 1.5))), fade = Math.max(1, Math.round(loud * Math.min(1, 1.25 * (1 - a / len)))), on = a === 0 ? 1 : 0;
     const noise = (per, lvl) => ({ f: NOISE_F[per], lvl, aux: 0, on }), tone = (hz, aux, lvl) => ({ f: sidFreq(hz), lvl, aux, on });
     let row;
-    if (k.kind === 'kagge') row = a === 0 ? noise(9, loud) : tone([0, 150, 95, 65][a] || 50, 1, a < 3 ? loud : fade);
-    else if (k.kind === 'virvel') row = a === 1 ? tone(k.p0, 1, loud) : noise(a ? 5 : 4, a < 2 ? loud : fade);
-    else if (k.kind === 'puka') row = tone(k.p1 + (k.p0 * 1.15 - k.p1) * (1 - a / len) ** 2, top >= 18 ? 1 : 3, top >= 18 ? fade : a < 2 ? 15 : Math.max(2, Math.round(15 * (1 - a / len)))); // triangeln är svag på SID: starka pukor blir fyrkant
+    if (k.kind === 'kick') row = a === 0 ? noise(9, loud) : tone([0, 150, 95, 65][a] || 50, 1, a < 3 ? loud : fade);
+    else if (k.kind === 'snare') row = a === 1 ? tone(k.p0, 1, loud) : noise(a ? 5 : 4, a < 2 ? loud : fade);
+    else if (k.kind === 'tom') row = tone(k.p1 + (k.p0 * 1.15 - k.p1) * (1 - a / len) ** 2, top >= 18 ? 1 : 3, top >= 18 ? fade : a < 2 ? 15 : Math.max(2, Math.round(15 * (1 - a / len)))); // triangeln är svag på SID: starka pukor blir fyrkant
     else row = tone(k.p0, 1, fade);
     return { bass: false, row };
   }

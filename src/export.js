@@ -42,11 +42,11 @@ export function capture(nsf, song, fxOpt, maxSecs = 300) {
       const r = arr.row(m.frame()), s = r.map(v => [v.f, v.lvl, v.aux, v.on]).join(); if (!ids.has(s)) ids.set(s, ids.size);
       rows.push(r); keys.push(ids.get(s)); quiet = silent(r) ? quiet + 1 : 0;
     }
-    if (quiet > 5 * hz) { const end = rows.length - quiet; return { samples, digis: arr.digis, rows: rows.slice(0, end + 2), loop: end + 1, kind: 'slutar' }; }
-    if ((loop = findLoop(keys))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop' };
-    if ((loop = findLooseLoop(rows))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loop (+-1 bildruta)' };
+    if (quiet > 5 * hz) { const end = rows.length - quiet; return { samples, digis: arr.digis, rows: rows.slice(0, end + 2), loop: end + 1, kind: 'ends' }; }
+    if ((loop = findLoop(keys))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loops' };
+    if ((loop = findLooseLoop(rows))) return { samples, digis: arr.digis, rows: rows.slice(0, loop.end), loop: loop.start, kind: 'loops (+-1 frame)' };
   }
-  return { samples, digis: arr.digis, rows: rows.slice(0, Math.round(180 * hz)), loop: 0, kind: 'ingen loop hittad, klipps vid 3 min' };
+  return { samples, digis: arr.digis, rows: rows.slice(0, Math.round(180 * hz)), loop: 0, kind: 'no loop found, cut at 3 min' };
 }
 
 class Pool { // packar händelser; upprepningar blir hänvisningar till tidigare råa händelser
@@ -87,7 +87,7 @@ function toEvents(rows, ch, addr) {
 // songs: lista av låtnummer (från 0). Ger { image, load, init, play, songs: [info], size }
 export function buildImage(nsf, songs, { fx: fxOpt, sid2 = 0xd420, captures } = {}) {
   const N = Math.round(SID_CLOCK * nsf.speed / 1e6), fx = buildFx(fxOpt);
-  if (N < 16000 || N > 20500) throw new Error('Spelhastigheten stöds inte vid export (' + nsf.speed + ' µs)');
+  if (N < 16000 || N > 20500) throw new Error('This play speed cannot be exported (' + nsf.speed + ' µs)');
   const { code, sym } = buildPlayer({ N, sid2, fx, songs: songs.length });
   const tab = [], pool = new Pool(ORG + code.length + songs.length * 32), info = [];
   // Samplingar: ett volymvärde per byte, med filterläget i övre halvan. Bara de som används, lika delas mellan låtar.
@@ -105,7 +105,7 @@ export function buildImage(nsf, songs, { fx: fxOpt, sid2 = 0xd420, captures } = 
     const own = buildFx(fxOpt, c.samples); tab.push(own.route[1], own.modeVol[1], ...new Array(10).fill(0)); info.push({ song: s, frames: c.rows.length, loop: c.loop, kind: c.kind, bytes: pool.b.length - before });
   });
   const image = Uint8Array.from([...code, ...tab, ...digi, ...pool.b]), end = ORG + image.length;
-  if (end > TOP) { const e = new Error(`Får inte plats: ${end - TOP} byte för mycket`); e.tooBig = true; e.info = info; throw e; }
+  if (end > TOP) { const e = new Error(`Does not fit: ${end - TOP} bytes too many`); e.tooBig = true; e.info = info; throw e; }
   return { image, load: ORG, init: sym.init, play: sym.play, sym, N, sid2, info, addrs, digiBytes: digi.length, end, songs: songs.length };
 }
 

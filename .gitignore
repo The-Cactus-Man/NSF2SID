@@ -1,6 +1,7 @@
 node_modules/
 out/
-NSF/
+NSF/*
+!NSF/README.txt
 *.pkf
-.claude/settings.local.json
+.claude/
 tools/_*.mjs

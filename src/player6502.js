@@ -1040,6 +1040,6 @@ ${['d0', 'd1', 'r0', 'r1', 'm0', 'm1', 'm2', 'wl', 'wh', 'wave', 'spl', 'sph', '
 songtab:
 `;
   const r = assemble(src, ORG);
-  if (r.sym.varend - r.sym.vars > 255) throw new Error('För många variabler');
+  if (r.sym.varend - r.sym.vars > 255) throw new Error('Too many variables');
   return r;
 }

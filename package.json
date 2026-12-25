@@ -1,7 +1,9 @@
 {
   "name": "nsf2sid",
   "version": "0.1.0",
+  "description": "Plays NES music (.nsf) on two emulated SID chips and exports it to the Commodore 64",
   "private": true,
+  "engines": { "node": ">=20" },
   "type": "module",
   "scripts": {
     "start": "node server.js",

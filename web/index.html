@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,9 +23,11 @@ input[type=search]::placeholder { color:var(--dim); }
 select { padding:4px; } option { padding:3px 6px; } optgroup { color:var(--dim); font-style:normal; } option { color:var(--text); } option:checked { color:var(--bg, #352879); background:var(--text) linear-gradient(var(--text), var(--text)); }
 #songs { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; margin-top:10px; }
 #songs button { padding:6px 0; }
+.open { display:flex; gap:6px; margin-bottom:6px; } .open button { flex:1; }
+[hidden] { display:none !important; }
 .hint { color:var(--dim); font-size:13px; }
 .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
-.row > .label { width:86px; color:var(--dim); }
+.row > .label { width:100px; color:var(--dim); }
 canvas { width:100%; height:130px; display:block; background:var(--panel); border:1px solid var(--line); margin-top:14px; }
 table { width:100%; border-collapse:collapse; margin-top:14px; table-layout:fixed; }
 td { padding:6px 4px; border-top:1px solid var(--line); height:46px; }
@@ -41,39 +43,42 @@ input[type=range] { accent-color:var(--hot); width:160px; }
 <main>
 <h1>NSF2SID</h1>
 <section>
-  <input id="find" type="search" placeholder="Sök spel eller bolag" aria-label="Sök spel eller bolag">
-  <select id="file" size="12" aria-label="NSF-fil"></select>
+  <div class="open"><button id="openFiles">Open files</button><button id="openDir">Open folder</button></div>
+  <input id="pickFiles" type="file" accept=".nsf" multiple hidden><input id="pickDir" type="file" webkitdirectory hidden>
+  <input id="find" type="search" placeholder="Search game or company" aria-label="Search game or company">
+  <select id="file" size="12" aria-label="NSF file"></select>
   <div id="songs"></div>
   <p class="hint"><span id="count"></span></p>
-  <p class="hint">Lägg fler filer i mappen NSF, eller släpp en .nsf här på sidan.</p>
+  <p class="hint">You can also drop .nsf files on this page. Your files stay on your computer. Files in the NSF folder always show up in the list.</p>
 </section>
 <section>
-  <h2 id="title">&nbsp;</h2>
+  <h2 id="title">Open an NSF file to begin</h2>
   <div id="meta" class="hint">&nbsp;</div>
-  <div class="row"><button id="prev">Föregående</button><button id="play">Spela</button><button id="next">Nästa</button><span id="time">0:00</span></div>
-  <div class="row"><span class="label">Ljudchip</span><span id="mode"><button data-m="sid2">SID x2</button> <button data-m="sid1">SID x1</button> <button data-m="nes">NES</button></span></div>
+  <div id="err" role="alert"></div>
+  <div class="row"><button id="prev">Previous</button><button id="play">Play</button><button id="next">Next</button><span id="time">0:00</span></div>
+  <div class="row"><span class="label">Sound chip</span><span id="mode"><button data-m="sid2">SID x2</button> <button data-m="sid1">SID x1</button> <button data-m="nes">NES</button></span></div>
   <div class="row"><label class="label" for="width">Stereo</label><input id="width" type="range" min="0" max="1" step="0.05" value="0"></div>
-  <div class="row"><label class="label" for="amount">SID-känsla</label><input id="amount" type="range" min="0" max="100" step="5" value="0"><output id="amountTxt" for="amount">Trogen NES</output></div>
-  <div class="row"><span class="label">Effekter</span><span id="fx"><button data-f="bass" title="Pulsbas med resonant filtersvep">Bas</button> <button data-f="lead" title="Filtersvep på puls 2">Filter</button> <button data-f="pwm" title="Glidande pulsbredd">Pulsbredd</button> <button data-f="drums" title="Ton i anslaget på hårda trumslag">Trummor</button> <button data-f="digi" title="Äkta samplingar genom volymregistret. Av: ersätt dem med SID-trummor">Samplingar</button></span></div>
-  <div class="row"><span class="label">Spara låt</span><button id="saveSid">.sid</button><button id="savePrg">.prg</button><button id="saveCfg" title="Inställningar för C64 Ultimate. Lägg filen bredvid .prg-filen: samma namn gör att den läses in automatiskt">.cfg</button><span id="saveTxt" class="hint" role="status"></span></div>
+  <div class="row"><label class="label" for="amount">SID flavour</label><input id="amount" type="range" min="0" max="100" step="5" value="0"><output id="amountTxt" for="amount">Faithful to NES</output></div>
+  <div class="row"><span class="label">Effects</span><span id="fx"><button data-f="bass" title="Pulse bass with a resonant filter sweep">Bass</button> <button data-f="lead" title="Filter sweep on pulse 2">Filter</button> <button data-f="pwm" title="Moving pulse width">Pulse width</button> <button data-f="drums" title="Adds a tone to the attack of hard drum hits">Drums</button> <button data-f="digi" title="Real samples through the volume register. Off: replace them with SID drums">Samples</button></span></div>
+  <div class="row"><span class="label">Save song</span><button id="saveSid">.sid</button><button id="savePrg">.prg</button><button id="saveCfg" title="Settings for C64 Ultimate. Put the file next to the .prg file: the matching name makes it load automatically">.cfg</button><span id="saveTxt" class="hint" role="status"></span></div>
   <canvas id="scope" width="1200" height="260"></canvas>
   <table id="ch"></table>
-  <p class="hint">Mellanslag: spela/paus. Vänster/höger: byt låt. 1, 2, 3: byt ljudchip.</p>
-  <div id="err" role="alert"></div>
+  <p class="hint">Space: play/pause. Left/right: change song. 1, 2, 3: change sound chip.</p>
 </section>
 </main>
 <script type="module">
-import { parseNsf } from '/src/nsf.js';
-import { NES_CLOCK } from '/src/apu.js';
-import { buildImage, toSid, toPrg } from '/src/export.js';
-import { U64_CFG } from '/src/u64cfg.js';
+import { parseNsf } from '../src/nsf.js';
+import { NES_CLOCK } from '../src/apu.js';
+import { buildImage, toSid, toPrg } from '../src/export.js';
+import { U64_CFG } from '../src/u64cfg.js';
 const $ = id => document.getElementById(id);
+const error = s => { $('err').textContent = s; };
 let ctx, node, an, nsf, buf, song = 0, playing = false, frames = 0;
 const opt = { src: 'sid', chips: 2, width: 0, mute: [0, 0, 0, 0, 0], fx: { amount: 0, bass: true, lead: true, pwm: true, drums: true, digi: true } };
 const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
 const note = hz => { const n = Math.round(12 * Math.log2(hz / 440) + 69); return NAMES[(n % 12 + 12) % 12] + (Math.floor(n / 12) - 1); };
 
-const CH = ['Puls 1', 'Puls 2', 'Triangel', 'Brus', 'Sampling'].map((name, i) => {
+const CH = ['Pulse 1', 'Pulse 2', 'Triangle', 'Noise', 'Sample'].map((name, i) => {
   const tr = $('ch').insertRow(); tr.innerHTML = `<td><button aria-pressed="true">${name}</button></td><td></td><td><div class="bar"><i></i></div></td>`;
   const b = tr.querySelector('button');
   b.onclick = () => { opt.mute[i] ^= 1; b.setAttribute('aria-pressed', !opt.mute[i]); send({ opt: { mute: [...opt.mute] } }); };
@@ -83,11 +88,11 @@ const send = m => node?.port.postMessage(m);
 async function audio() {
   if (!ctx) {
     ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
-    await ctx.audioWorklet.addModule('/web/worklet.js');
+    await ctx.audioWorklet.addModule('worklet.js');
     node = new AudioWorkletNode(ctx, 'nsf2sid', { numberOfInputs: 0, outputChannelCount: [2] });
     an = ctx.createAnalyser(); an.fftSize = 2048; node.connect(an).connect(ctx.destination);
-    node.onprocessorerror = () => { $('err').textContent = 'Ljudmotorn stannade på grund av ett fel.'; };
-    node.port.onmessage = ({ data }) => { if (data.error) $('err').textContent = data.error; else show(data.state); };
+    node.onprocessorerror = () => { error('The sound engine stopped because of an error.'); };
+    node.port.onmessage = ({ data }) => { if (data.error) error(data.error); else show(data.state); };
     send({ buf, opt, song });
   }
   await ctx.resume();
@@ -96,21 +101,22 @@ function show(s) {
   frames += 2; const t = Math.floor(frames / 60); $('time').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   s.p.forEach((p, i) => { CH[i].txt.textContent = p.vol ? note(NES_CLOCK / 16 / (p.t + 1)) : '---'; CH[i].bar.style.width = p.vol / 15 * 100 + '%'; });
   CH[2].txt.textContent = s.tri.on ? note(NES_CLOCK / 32 / (s.tri.t + 1)) : '---'; CH[2].bar.style.width = s.tri.on ? '100%' : 0;
-  CH[4].txt.textContent = s.kind && s.kind !== 'sampling' ? s.kind : s.kind || s.dmc ? 'på' : '---'; CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
+  CH[4].txt.textContent = s.kind && s.kind !== 'sample' ? s.kind : s.kind || s.dmc ? 'on' : '---'; CH[4].bar.style.width = s.kind || s.dmc ? '100%' : 0;
   CH[3].txt.textContent = s.noi.vol ? 'N' + s.noi.per : '---'; CH[3].bar.style.width = s.noi.vol / 15 * 100 + '%';
 }
-async function setPlay(p) { playing = p; $('play').textContent = p ? 'Paus' : 'Spela'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing } }); }
+async function setPlay(p) { if (!nsf) return; playing = p; $('play').textContent = p ? 'Pause' : 'Play'; $('play').setAttribute('aria-pressed', p); if (p) await audio(); send({ opt: { playing } }); }
 function pick(n, start = true) {
   if (!nsf) return; song = (n + nsf.songs) % nsf.songs; frames = 0; $('time').textContent = '0:00'; $('err').textContent = '';
   [...$('songs').children].forEach((b, i) => b.setAttribute('aria-pressed', i === song));
   send({ song }); if (start) setPlay(true);
 }
+const ready = () => ['prev', 'play', 'next', 'saveSid', 'savePrg', 'saveCfg'].forEach(i => { $(i).disabled = !nsf; });
 function load(ab) {
-  try { nsf = parseNsf(ab); } catch (e) { $('err').textContent = e.message; return; }
-  buf = ab; $('title').textContent = nsf.title || 'Utan titel';
-  $('meta').textContent = [nsf.artist, nsf.copyright, nsf.chips.length ? 'Extrachip som inte stöds: ' + nsf.chips.join(', ') : ''].filter(Boolean).join(' · ');
+  try { nsf = parseNsf(ab); } catch (e) { error(e.message); return; }
+  buf = ab; $('title').textContent = nsf.title || 'Untitled';
+  $('meta').textContent = [nsf.artist, nsf.copyright, nsf.chips.length ? 'Unsupported expansion chips: ' + nsf.chips.join(', ') : ''].filter(Boolean).join(' · ');
   $('songs').replaceChildren(...Array.from({ length: nsf.songs }, (_, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.onclick = () => pick(i); return b; }));
-  send({ buf }); pick(nsf.start - 1, playing);
+  ready(); send({ buf }); pick(nsf.start - 1, playing);
 }
 function mode(m) {
   opt.src = m === 'nes' ? 'nes' : 'sid'; if (m !== 'nes') opt.chips = m === 'sid1' ? 1 : 2;
@@ -121,7 +127,7 @@ $('mode').onclick = e => e.target.dataset.m && mode(e.target.dataset.m);
 $('play').onclick = () => setPlay(!playing); $('prev').onclick = () => pick(song - 1); $('next').onclick = () => pick(song + 1);
 $('width').oninput = e => { opt.width = +e.target.value; send({ opt: { width: opt.width } }); };
 const fxChanged = () => {
-  $('amountTxt').textContent = opt.fx.amount ? Math.round(opt.fx.amount * 100) + ' %' : 'Trogen NES';
+  $('amountTxt').textContent = opt.fx.amount ? Math.round(opt.fx.amount * 100) + ' %' : 'Faithful to NES';
   document.querySelectorAll('#fx button').forEach(b => b.setAttribute('aria-pressed', opt.fx[b.dataset.f]));
   send({ opt: { fx: { ...opt.fx } } });
 };
@@ -130,17 +136,24 @@ $('fx').onclick = e => { const f = e.target.dataset.f; if (f) { opt.fx[f] = !opt
 fxChanged();
 const saveName = kind => `${(nsf.title || 'nsf').replace(/[\\/:*?"<>|]/g, '_')} ${String(song + 1).padStart(2, '0')}.${kind}`;
 function download(data, kind) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = saveName(kind); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-$('saveCfg').onclick = () => { if (nsf) { download(U64_CFG, 'cfg'); $('saveTxt').textContent = 'För C64 Ultimate: lägg bredvid .prg-filen'; } };
+$('saveCfg').onclick = () => { if (nsf) { download(U64_CFG, 'cfg'); $('saveTxt').textContent = 'For C64 Ultimate: put it next to the .prg file'; } };
 async function save(kind) {
-  if (!nsf) return; $('saveTxt').textContent = 'Spelar in och packar …'; await new Promise(r => setTimeout(r, 30));
+  if (!nsf) return; $('saveTxt').textContent = 'Recording and packing …'; await new Promise(r => setTimeout(r, 30));
   try {
     const img = buildImage(nsf, [song], { fx: opt.fx }), i = img.info[0];
     download(kind === 'sid' ? toSid(nsf, img) : toPrg(img), kind);
     $('saveTxt').textContent = `${(i.frames * nsf.speed / 1e6).toFixed(1)} s, ${i.kind}, ${(img.image.length / 1024).toFixed(1)} kB`;
-  } catch (e) { $('saveTxt').textContent = 'Gick inte: ' + e.message; }
+  } catch (e) { $('saveTxt').textContent = 'Failed: ' + e.message; }
 }
 $('saveSid').onclick = () => save('sid'); $('savePrg').onclick = () => save('prg');
-const openFile = async f => { current = f; load(await (await fetch('/NSF/' + f.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()); };
+const local = new Map(); // filer som öppnats från datorn: sökväg -> File
+const openFile = async f => { current = f; load(await (local.get(f) || await fetch('../NSF/' + f.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()); };
+function addFiles(list_) {
+  const add = [...list_].filter(f => /\.nsf$/i.test(f.name)).sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name)), keys = add.map(f => '\0' + (f.webkitRelativePath || f.name));
+  if (!add.length) return error('Found no .nsf files.');
+  error(''); add.forEach((f, i) => local.set(keys[i], f)); $('find').value = ''; current = keys[0]; list(); $('file').value = current; openFile(current);
+}
+for (const [b, i] of [['openFiles', 'pickFiles'], ['openDir', 'pickDir']]) { $(b).onclick = () => $(i).click(); $(i).onchange = e => { if (e.target.files.length) addFiles(e.target.files); e.target.value = ''; }; }
 $('file').onchange = e => openFile(e.target.value);
 addEventListener('keydown', e => {
   if (/SELECT|INPUT/.test(e.target.tagName)) return;
@@ -148,7 +161,7 @@ addEventListener('keydown', e => {
   if (f) { e.preventDefault(); f(); }
 });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', async e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) load(await f.arrayBuffer()); });
+addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
 const g = $('scope').getContext('2d'), wave = new Float32Array(2048);
 (function draw() {
   requestAnimationFrame(draw); g.clearRect(0, 0, 1200, 260); g.strokeStyle = '#b8c76f'; g.lineWidth = 2.5; g.beginPath();
@@ -158,20 +171,21 @@ const g = $('scope').getContext('2d'), wave = new Float32Array(2048);
   g.stroke();
 })();
 mode('sid2');
-const files = await (await fetch('/api/list')).json();
+const served = await (await fetch('../api/list')).json().catch(() => []);
 let current = '';
 function list() {
+  const files = [...local.keys(), ...served];
   const words = $('find').value.toLowerCase().replaceAll('_', ' ').split(/\s+/).filter(Boolean), groups = new Map(); let n = 0;
   for (const f of files) {
-    const nice = f.replace(/\.nsf$/i, '').replaceAll('_', ' '); if (!words.every(w => nice.toLowerCase().includes(w))) continue;
-    const i = nice.lastIndexOf('/'), dir = i < 0 ? 'NSF' : nice.slice(0, i).replaceAll('/', ' / '); if (!groups.has(dir)) groups.set(dir, []);
+    const own = f[0] === '\0', nice = f.replace('\0', '').replace(/\.nsf$/i, '').replaceAll('_', ' '); if (!words.every(w => nice.toLowerCase().includes(w))) continue;
+    const i = nice.lastIndexOf('/'), dir = i < 0 ? own ? 'Opened files' : 'NSF' : nice.slice(0, i).replaceAll('/', ' / '); if (!groups.has(dir)) groups.set(dir, []);
     groups.get(dir).push(new Option(nice.slice(i + 1), f, false, f === current)); n++;
   }
   $('file').replaceChildren(...[...groups].map(([d, o]) => { const g = document.createElement('optgroup'); g.label = d; g.append(...o); return g; }));
-  $('count').textContent = n === files.length ? `${n} filer` : `${n} av ${files.length} filer`;
+  $('count').textContent = n === files.length ? `${n} ${n === 1 ? 'file' : 'files'}` : `${n} of ${files.length} files`;
 }
 $('find').oninput = list; $('find').onkeydown = e => { if (e.key === 'Enter') { const o = $('file').querySelector('option'); if (o) { o.selected = true; openFile(o.value); } } };
-list(); if (files.length) { $('file').selectedIndex = 0; openFile(files[0]); } else $('err').textContent = 'Inga .nsf-filer i mappen NSF.';
+ready(); fxChanged(); list(); if (served.length) { $('file').selectedIndex = 0; openFile(served[0]); }
 </script>
 </body>
 </html>

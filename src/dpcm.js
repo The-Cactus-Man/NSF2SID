@@ -37,14 +37,14 @@ export function classify(bytes, rate) {
   if (m.peak < 1.5) return null;
   if (P.length === 4) {
     const [, b, c] = P;
-    if (b.lag && c.lag && b.r >= 0.84 && c.r >= 0.8 && Math.abs(b.lag / c.lag - 1) < 0.04 && n / b.lag >= 12 && secs >= 0.2) return { ...base, kind: 'bas', lag: (b.lag + c.lag) / 2 };
+    if (b.lag && c.lag && b.r >= 0.84 && c.r >= 0.8 && Math.abs(b.lag / c.lag - 1) < 0.04 && n / b.lag >= 12 && secs >= 0.2) return { ...base, kind: 'bass', lag: (b.lag + c.lag) / 2 };
   }
   const hz = P.map(p => p.lag && p.r >= 0.55 ? br / p.lag : 0), hi = hz.filter(h => h > 600), mid = hz.filter(h => h >= 90 && h <= 600);
-  if (hi.length >= 3) return { ...base, kind: 'hög', p0: hi[0], p1: hi[0] };
+  if (hi.length >= 3) return { ...base, kind: 'high', p0: hi[0], p1: hi[0] };
   const p0 = mid[0], p1 = mid[mid.length - 1];
-  if (mid.length >= 2 && (zc < 900 || p0 >= 230 && zc < 1800)) return { ...base, kind: 'puka', p0: Math.max(p0, p1), p1: Math.min(p0, p1) };
-  if (zc >= 1300 || mid.length >= 2) return { ...base, kind: 'virvel', p0: Math.min(220, Math.max(140, p0 || 180)) };
-  return { ...base, kind: 'kagge' };
+  if (mid.length >= 2 && (zc < 900 || p0 >= 230 && zc < 1800)) return { ...base, kind: 'tom', p0: Math.max(p0, p1), p1: Math.min(p0, p1) };
+  if (zc >= 1300 || mid.length >= 2) return { ...base, kind: 'snare', p0: Math.min(220, Math.max(140, p0 || 180)) };
+  return { ...base, kind: 'kick' };
 }
 
 // ---- Samplingar via volymregistret ($D418) på chip 2.

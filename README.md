@@ -31,7 +31,19 @@ Choose a song and click `.prg` or `.sid` next to **Save song**. The files need *
 
 **VICE (x64sc):** in the SID settings, choose 6581, one extra SID and the address `$D420`. Choose mono in the sound settings; in stereo each chip gets its own speaker.
 
-**C64 Ultimate / Ultimate 64:** also click `.cfg` and put that file in the same folder as the `.prg`, with the same name. It is loaded automatically when you start the program and sets up both SIDs, mono, PAL and 1 MHz. The settings remain after the song, until you change them or restart without saving them. It also unmaps any real SID chips in the sockets.
+**C64 Ultimate / Ultimate 64:** use the `.cfg` file described below.
+
+### What is the `.cfg` file for?
+
+It is a settings file for the C64 Ultimate and Ultimate 64. It contains no music, and you do not need it for VICE or an ordinary C64.
+
+These machines have two built-in SIDs, but they are not always set up the way the songs need. The `.cfg` file does that for you: two 6581 SIDs at `$D400` and `$D420`, mono, high sample level, PAL and 1 MHz.
+
+Put it in the same folder as the `.prg`, with the same name (`Song 01.prg` and `Song 01.cfg`). The machine then loads it automatically when you start the program. The content is the same for every song, so you can also run one `.cfg` by hand from the menu and then play as many songs as you like.
+
+The settings remain after the song, until you change them or restart without saving them. The file also unmaps any real SID chips in the sockets, so that they do not play at the same time.
+
+### Troubleshooting
 
 If the drums are missing, the second SID is probably not at `$D420`. If the samples are almost silent, the chip is probably set to 8580.
 

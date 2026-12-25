@@ -27,6 +27,7 @@ select { padding:4px; } option { padding:3px 6px; } optgroup { color:var(--dim);
 [hidden] { display:none !important; }
 .hint { color:var(--dim); font-size:13px; }
 .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
+.note { flex:1; min-width:220px; }
 .row > .label { width:100px; color:var(--dim); }
 canvas { width:100%; height:130px; display:block; background:var(--panel); border:1px solid var(--line); margin-top:14px; }
 table { width:100%; border-collapse:collapse; margin-top:14px; table-layout:fixed; }
@@ -60,7 +61,8 @@ input[type=range] { accent-color:var(--hot); width:160px; }
   <div class="row"><label class="label" for="width">Stereo</label><input id="width" type="range" min="0" max="1" step="0.05" value="0"></div>
   <div class="row"><label class="label" for="amount">SID flavour</label><input id="amount" type="range" min="0" max="100" step="5" value="0"><output id="amountTxt" for="amount">Faithful to NES</output></div>
   <div class="row"><span class="label">Effects</span><span id="fx"><button data-f="bass" title="Pulse bass with a resonant filter sweep">Bass</button> <button data-f="lead" title="Filter sweep on pulse 2">Filter</button> <button data-f="pwm" title="Moving pulse width">Pulse width</button> <button data-f="drums" title="Adds a tone to the attack of hard drum hits">Drums</button> <button data-f="digi" title="Real samples through the volume register. Off: replace them with SID drums">Samples</button></span></div>
-  <div class="row"><span class="label">Save song</span><button id="saveSid">.sid</button><button id="savePrg">.prg</button><button id="saveCfg" title="Settings for C64 Ultimate. Put the file next to the .prg file: the matching name makes it load automatically">.cfg</button><span id="saveTxt" class="hint" role="status"></span></div>
+  <div class="row"><span class="label">Save song</span><button id="saveSid">.sid</button><button id="savePrg">.prg</button><span id="saveTxt" class="hint" role="status"></span></div>
+  <div class="row"><span class="label">C64 Ultimate</span><button id="saveCfg">.cfg</button><span class="hint note">Optional, only for C64 Ultimate and Ultimate 64. Contains settings, not music: two 6581 SIDs, mono, PAL. Put it in the same folder as the .prg, with the same name, and it loads automatically.</span></div>
   <canvas id="scope" width="1200" height="260"></canvas>
   <table id="ch"></table>
   <p class="hint">Space: play/pause. Left/right: change song. 1, 2, 3: change sound chip.</p>
@@ -136,7 +138,7 @@ $('fx').onclick = e => { const f = e.target.dataset.f; if (f) { opt.fx[f] = !opt
 fxChanged();
 const saveName = kind => `${(nsf.title || 'nsf').replace(/[\\/:*?"<>|]/g, '_')} ${String(song + 1).padStart(2, '0')}.${kind}`;
 function download(data, kind) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = saveName(kind); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-$('saveCfg').onclick = () => { if (nsf) { download(U64_CFG, 'cfg'); $('saveTxt').textContent = 'For C64 Ultimate: put it next to the .prg file'; } };
+$('saveCfg').onclick = () => { if (nsf) { download(U64_CFG, 'cfg'); } };
 async function save(kind) {
   if (!nsf) return; $('saveTxt').textContent = 'Recording and packing …'; await new Promise(r => setTimeout(r, 30));
   try {

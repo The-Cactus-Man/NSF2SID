@@ -82,3 +82,7 @@ This writes both `.sid` and `.prg`. `songs` is for example `1-5,8`; leave it out
 Chip 1 plays pulse 1 (two voices) and the triangle. Chip 2 plays pulse 2 (two voices), noise and samples. A SID voice cannot raise its volume in the middle of a note without a click, so each pulse channel switches between two voices at a moment when the waveforms match.
 
 If you change the logic in `translator.js`, make the same change in `player6502.js`. `tools/` has scripts that compare the two, and compare the SID sound with the NES. Code comments and the output of those scripts are in Swedish.
+
+## License
+
+[MIT](LICENSE). The license covers the code in this project, not any music you play with it.

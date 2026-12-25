@@ -2,6 +2,8 @@
 
 Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports the songs to the Commodore 64 as `.prg` and `.sid`.
 
+**[Open the player in your browser](https://the-cactus-man.github.io/NSF2SID/)** (nothing to install, just choose your own `.nsf` files)
+
 - Live player: switch between two SIDs and the original NES sound while the song plays
 - Two 6581 chips, so the pulse channels can change volume without clicks and the drums get their own chip
 - Real NES samples (DPCM), played as 4-bit samples through the SID volume register
@@ -10,7 +12,9 @@ Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports 
 
 **No music is included.** You need your own `.nsf` files.
 
-## Getting started
+## Running it on your own computer
+
+The [online player](https://the-cactus-man.github.io/NSF2SID/) does the same thing without installation. A local copy is useful if you want it offline, want your collection in the list every time, or want to use the command line tools.
 
 1. Install [Node.js](https://nodejs.org), version 20 or newer (developed and tested with version 24).
 2. Download this project (**Code → Download ZIP**) and unpack it.
@@ -19,7 +23,7 @@ Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports 
    - **Mac/Linux:** run `sh start.sh` in the folder (not tested yet)
 4. The player opens at http://localhost:6581/. Click **Open files** or **Open folder** and choose your `.nsf` files, or drop them on the page.
 
-There is nothing else to install; the project has no dependencies. Your files are never uploaded anywhere: the server only runs on your own computer.
+There is nothing else to install; the project has no dependencies. Your files are never uploaded anywhere, neither here nor in the online player: everything happens in your browser.
 
 Opened files are forgotten when you reload the page. To have them in the list every time, put them in the `NSF` folder (subfolders work too).
 

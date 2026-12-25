@@ -53,7 +53,7 @@ input[type=range] { accent-color:var(--hot); width:160px; }
   <select id="file" size="12" aria-label="NSF file"></select>
   <div id="songs"></div>
   <p class="hint"><span id="count"></span></p>
-  <p class="hint">You can also drop .nsf files on this page. Your files stay on your computer. Files in the NSF folder always show up in the list.</p>
+  <p class="hint">You can also drop .nsf files on this page. Your files stay on your computer.<span id="folderHint" hidden> Files in the NSF folder always show up in the list.</span></p>
 </section>
 <section>
   <h2 id="title">Open an NSF file to begin</h2>
@@ -176,7 +176,8 @@ const g = $('scope').getContext('2d'), wave = new Float32Array(2048);
   g.stroke();
 })();
 mode('sid2');
-const served = await (await fetch('../api/list')).json().catch(() => []);
+// Listan finns bara när server.js kör, inte på GitHub Pages
+const served = await fetch('../api/list').then(r => r.json()).then(l => { $('folderHint').hidden = false; return l; }).catch(() => []);
 let current = '';
 function list() {
   const files = [...local.keys(), ...served];

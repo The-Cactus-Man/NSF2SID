@@ -5,7 +5,7 @@ Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports 
 - Live player: switch between two SIDs and the original NES sound while the song plays
 - Two 6581 chips, so the pulse channels can change volume without clicks and the drums get their own chip
 - Real NES samples (DPCM), played as 4-bit samples through the SID volume register
-- "SID flavour": filter sweeps, moving pulse width and punchier drums, from none at all to full
+- "SID flavour": filter sweeps, moving pulse width and punchier drums, from none at all to full (60% is recommended)
 - Export that runs on a C64 with two SIDs, tested in VICE and on a C64 Ultimate
 
 **No music is included.** You need your own `.nsf` files.

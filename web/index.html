@@ -27,6 +27,9 @@ select { padding:4px; } option { padding:3px 6px; } optgroup { color:var(--dim);
 [hidden] { display:none !important; }
 .hint { color:var(--dim); font-size:13px; }
 .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
+#egg { font-weight:bold; letter-spacing:.08em; color:transparent; background:linear-gradient(90deg,#ff6b6b,#ffb14a,#ffe95c,#7dff8a,#5ce1ff,#9aa5ff,#ff8af0,#ff6b6b) 0 0/96px 100%; -webkit-background-clip:text; background-clip:text; animation:egg 2s linear infinite; }
+@keyframes egg { to { background-position:-96px 0; } }
+@media (prefers-reduced-motion:reduce) { #egg { animation:none; } }
 .note { flex:1; min-width:220px; }
 .row > .label { width:100px; color:var(--dim); }
 canvas { width:100%; height:130px; display:block; background:var(--panel); border:1px solid var(--line); margin-top:14px; }
@@ -59,7 +62,7 @@ input[type=range] { accent-color:var(--hot); width:160px; }
   <div class="row"><button id="prev">Previous</button><button id="play">Play</button><button id="next">Next</button><span id="time">0:00</span></div>
   <div class="row"><span class="label">Sound chip</span><span id="mode"><button data-m="sid2">2 x SID</button> <button data-m="nes">NES</button></span></div>
   <div class="row"><label class="label" for="width">Stereo</label><input id="width" type="range" min="0" max="1" step="0.05" value="0"></div>
-  <div class="row"><label class="label" for="amount">SID flavour</label><input id="amount" type="range" min="0" max="100" step="5" value="0"><output id="amountTxt" for="amount">Faithful to NES</output></div>
+  <div class="row"><label class="label" for="amount">SID flavour</label><input id="amount" type="range" min="0" max="100" step="5" value="0"><output id="amountTxt" for="amount">Faithful to NES</output><span class="hint">(60% recommended)</span><span id="egg" hidden>FLAVOUUURE</span></div>
   <div class="row"><span class="label">Effects</span><span id="fx"><button data-f="bass" title="Pulse bass with a resonant filter sweep">Bass</button> <button data-f="lead" title="Filter sweep on pulse 2">Filter</button> <button data-f="pwm" title="Moving pulse width">Pulse width</button> <button data-f="drums" title="Adds a tone to the attack of hard drum hits">Drums</button> <button data-f="digi" title="Real samples through the volume register. Off: replace them with SID drums">Samples</button></span></div>
   <div class="row"><span class="label">Save song</span><button id="saveSid">.sid</button><button id="savePrg">.prg</button><span class="hint">Needs two SIDs.</span><span id="saveTxt" class="hint" role="status"></span></div>
   <div class="row"><span class="label">C64 Ultimate</span><button id="saveCfg">.cfg</button><span class="hint note">Optional, only for C64 Ultimate and Ultimate 64. Contains settings, not music: two 6581 SIDs, mono, PAL. Put it in the same folder as the .prg, with the same name, and it loads automatically.</span></div>
@@ -129,7 +132,7 @@ $('mode').onclick = e => e.target.dataset.m && mode(e.target.dataset.m);
 $('play').onclick = () => setPlay(!playing); $('prev').onclick = () => pick(song - 1); $('next').onclick = () => pick(song + 1);
 $('width').oninput = e => { opt.width = +e.target.value; send({ opt: { width: opt.width } }); };
 const fxChanged = () => {
-  $('amountTxt').textContent = opt.fx.amount ? Math.round(opt.fx.amount * 100) + ' %' : 'Faithful to NES';
+  $('amountTxt').textContent = opt.fx.amount ? Math.round(opt.fx.amount * 100) + '%' : 'Faithful to NES'; $('egg').hidden = opt.fx.amount < 1;
   document.querySelectorAll('#fx button').forEach(b => b.setAttribute('aria-pressed', opt.fx[b.dataset.f]));
   send({ opt: { fx: { ...opt.fx } } });
 };

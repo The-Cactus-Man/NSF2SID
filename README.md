@@ -2,7 +2,7 @@
 
 Plays NES music (`.nsf`) on two emulated SID chips in your browser, and exports the songs to the Commodore 64 as `.prg` and `.sid`.
 
-- Live player: switch between two SIDs, one SID and the original NES sound while the song plays
+- Live player: switch between two SIDs and the original NES sound while the song plays
 - Two 6581 chips, so the pulse channels can change volume without clicks and the drums get their own chip
 - Real NES samples (DPCM), played as 4-bit samples through the SID volume register
 - "SID flavour": filter sweeps, moving pulse width and punchier drums, from none at all to full
@@ -27,7 +27,7 @@ To quit, close the black window or press Ctrl+C in it. Closing the browser tab i
 
 ## Playing on a C64
 
-Choose a song and click `.prg` or `.sid` next to **Save song**. The files need **PAL**, **two SIDs of type 6581** and the second SID at **`$D420`**. Start a `.prg` with `RUN`. The screen goes blank while the music plays (the timing needs it), and that is normal.
+Choose a song and click `.prg` or `.sid` next to **Save song**. Both kinds are made for two SIDs: they need **PAL**, **two SIDs of type 6581** and the second SID at **`$D420`**. A `.sid` player must support 2SID files, otherwise parts of the music are missing. Start a `.prg` with `RUN`. The screen goes blank while the music plays (the timing needs it), and that is normal.
 
 **VICE (x64sc):** in the SID settings, choose 6581, one extra SID and the address `$D420`. Choose mono in the sound settings; in stereo each chip gets its own speaker.
 
